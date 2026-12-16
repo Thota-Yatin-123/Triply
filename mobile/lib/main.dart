@@ -554,6 +554,7 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen> {
   int _selectedIndex = 0;
+  String _tripFilter = 'Total Trips';
 
   static const Color _canvas = Color(0xFFEEF6FB);
   static const Color _navy = Color(0xFF18364D);
@@ -591,7 +592,11 @@ class _AccountScreenState extends State<AccountScreen> {
         foregroundColor: _navy,
         elevation: 0,
         title: Text(
-          _selectedIndex == 0 ? 'Triply' : 'Profile',
+          _selectedIndex == 0
+              ? 'Triply'
+              : _selectedIndex == 1
+              ? 'My Trips'
+              : 'Profile',
           style: const TextStyle(
             fontSize: 23,
             fontWeight: FontWeight.bold,
@@ -600,7 +605,9 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
       body: _selectedIndex == 0
-          ? _buildHome()
+          ? _buildHome(name)
+          : _selectedIndex == 1
+          ? _buildMyTrips()
           : _buildProfile(name, user?.email ?? ''),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: FloatingActionButton(
@@ -631,13 +638,20 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
               const Expanded(child: SizedBox()),
               const SizedBox(width: 64),
-              const Expanded(child: SizedBox()),
+              Expanded(
+                child: _navItem(
+                  icon: Icons.luggage_outlined,
+                  label: 'My Trips',
+                  selected: _selectedIndex == 1,
+                  onTap: () => setState(() => _selectedIndex = 1),
+                ),
+              ),
               Expanded(
                 child: _navItem(
                   icon: Icons.person_outline,
                   label: 'Profile',
-                  selected: _selectedIndex == 1,
-                  onTap: () => setState(() => _selectedIndex = 1),
+                  selected: _selectedIndex == 2,
+                  onTap: () => setState(() => _selectedIndex = 2),
                 ),
               ),
             ],
@@ -673,53 +687,653 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Widget _buildHome() {
-    return Padding(
+  Widget _buildMyTrips() {
+    final now = DateTime.now();
+
+    final trips = <Map<String, dynamic>>[
+      {
+        'from': 'Vellore',
+        'to': 'Chennai',
+        'days': -1,
+        'hour': 8,
+        'minute': 30,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+        'status': 'ongoing',
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Bengaluru',
+        'days': 3,
+        'hour': 6,
+        'minute': 15,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Vellore',
+        'to': 'Chennai',
+        'days': 7,
+        'hour': 9,
+        'minute': 30,
+        'transport': 'Bus',
+        'icon': Icons.directions_bus_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Hyderabad',
+        'days': 12,
+        'hour': 14,
+        'minute': 20,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Bengaluru',
+        'to': 'Mumbai',
+        'days': 20,
+        'hour': 8,
+        'minute': 45,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Coimbatore',
+        'days': 34,
+        'hour': 22,
+        'minute': 10,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Vellore',
+        'to': 'Bengaluru',
+        'days': 51,
+        'hour': 7,
+        'minute': 0,
+        'transport': 'Bus',
+        'icon': Icons.directions_bus_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Delhi',
+        'days': 75,
+        'hour': 10,
+        'minute': 15,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+        'status': 'upcoming',
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Pondicherry',
+        'days': -8,
+        'hour': 11,
+        'minute': 0,
+        'transport': 'Bus',
+        'icon': Icons.directions_bus_outlined,
+        'status': 'completed',
+      },
+      {
+        'from': 'Bengaluru',
+        'to': 'Chennai',
+        'days': -25,
+        'hour': 18,
+        'minute': 30,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+        'status': 'completed',
+      },
+    ];
+
+    for (final trip in trips) {
+      trip['departure'] = DateTime(
+        now.year,
+        now.month,
+        now.day + (trip['days'] as int),
+        trip['hour'] as int,
+        trip['minute'] as int,
+      );
+    }
+
+    final ongoingTrips = trips
+        .where((trip) => trip['status'] == 'ongoing')
+        .toList();
+
+    final upcomingTrips =
+        trips.where((trip) => trip['status'] == 'upcoming').toList()..sort(
+          (a, b) => (a['departure'] as DateTime).compareTo(
+            b['departure'] as DateTime,
+          ),
+        );
+
+    final completedTrips =
+        trips.where((trip) => trip['status'] == 'completed').toList()..sort(
+          (a, b) => (b['departure'] as DateTime).compareTo(
+            a['departure'] as DateTime,
+          ),
+        );
+
+    final allTrips = [...completedTrips, ...upcomingTrips]
+      ..sort(
+        (a, b) =>
+            (a['departure'] as DateTime).compareTo(b['departure'] as DateTime),
+      );
+
+    final filteredTrips = switch (_tripFilter) {
+      'Upcoming' => upcomingTrips,
+      'Completed' => completedTrips,
+      _ => allTrips,
+    };
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const Text(
+          'All your journeys in one place.',
+          style: TextStyle(fontSize: 15, color: _muted),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFDDEFF8),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Text(
+            'SAMPLE DATA · PREVIEW',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: _navy,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: _summaryCard(
+                icon: Icons.luggage_outlined,
+                value: '${allTrips.length}',
+                label: 'Total Trips',
+                selected: _tripFilter == 'Total Trips',
+                onTap: () => setState(() => _tripFilter = 'Total Trips'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _summaryCard(
+                icon: Icons.event_available_outlined,
+                value: '${upcomingTrips.length}',
+                label: 'Upcoming',
+                selected: _tripFilter == 'Upcoming',
+                onTap: () => setState(() => _tripFilter = 'Upcoming'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _summaryCard(
+                icon: Icons.check_circle_outline,
+                value: '${completedTrips.length}',
+                label: 'Completed',
+                selected: _tripFilter == 'Completed',
+                onTap: () => setState(() => _tripFilter = 'Completed'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        if (ongoingTrips.isNotEmpty) ...[
+          const Text(
+            'Currently travelling',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: _navy,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...ongoingTrips.map(
+            (trip) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildTripCard(trip, featured: true),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Text(
+          _tripFilter,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: _navy,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (filteredTrips.isEmpty)
+          const Text(
+            'No trips in this category yet.',
+            style: TextStyle(fontSize: 14, color: _muted),
+          )
+        else
+          ...filteredTrips.map(
+            (trip) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildTripCard(trip),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHome(String? name) {
+    final now = DateTime.now();
+    final hour = now.hour;
+
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 17
+        ? 'Good afternoon'
+        : 'Good evening';
+
+    final displayName = name?.trim().isNotEmpty == true
+        ? name!.trim()
+        : 'Traveller';
+
+    final trips = <Map<String, dynamic>>[
+      {
+        'from': 'Chennai',
+        'to': 'Bengaluru',
+        'days': 3,
+        'hour': 6,
+        'minute': 15,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+      },
+      {
+        'from': 'Vellore',
+        'to': 'Chennai',
+        'days': 7,
+        'hour': 9,
+        'minute': 30,
+        'transport': 'Bus',
+        'icon': Icons.directions_bus_outlined,
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Hyderabad',
+        'days': 12,
+        'hour': 14,
+        'minute': 20,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+      },
+      {
+        'from': 'Bengaluru',
+        'to': 'Mumbai',
+        'days': 20,
+        'hour': 8,
+        'minute': 45,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Coimbatore',
+        'days': 34,
+        'hour': 22,
+        'minute': 10,
+        'transport': 'Train',
+        'icon': Icons.train_outlined,
+      },
+      {
+        'from': 'Vellore',
+        'to': 'Bengaluru',
+        'days': 51,
+        'hour': 7,
+        'minute': 0,
+        'transport': 'Bus',
+        'icon': Icons.directions_bus_outlined,
+      },
+      {
+        'from': 'Chennai',
+        'to': 'Delhi',
+        'days': 75,
+        'hour': 10,
+        'minute': 15,
+        'transport': 'Flight',
+        'icon': Icons.flight_outlined,
+      },
+    ];
+
+    for (final trip in trips) {
+      trip['departure'] = DateTime(
+        now.year,
+        now.month,
+        now.day + trip['days'] as int,
+        trip['hour'] as int,
+        trip['minute'] as int,
+      );
+    }
+
+    trips.sort(
+      (a, b) =>
+          (a['departure'] as DateTime).compareTo(b['departure'] as DateTime),
+    );
+
+    final upcomingTrips = trips.where((trip) {
+      final departure = trip['departure'] as DateTime;
+      return departure.isAfter(now) &&
+          departure.difference(now) <= const Duration(days: 60);
+    }).toList();
+
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 12),
-          const Text(
-            'Your journeys, all in one place.',
-            style: TextStyle(fontSize: 17, color: _navy),
+          const SizedBox(height: 8),
+
+          Text(
+            '$greeting,',
+            style: const TextStyle(fontSize: 17, color: _muted),
           ),
+          const SizedBox(height: 4),
+
+          Text(
+            displayName,
+            style: const TextStyle(
+              fontSize: 29,
+              fontWeight: FontWeight.bold,
+              color: _navy,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          const Text(
+            'Ready for your next journey?',
+            style: TextStyle(fontSize: 15, color: _muted),
+          ),
+
           const SizedBox(height: 28),
+
+          Row(
+            children: [
+              const Text(
+                'Upcoming trips',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.bold,
+                  color: _navy,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${upcomingTrips.length} trips',
+                style: const TextStyle(color: _muted, fontSize: 13),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 8),
+
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: const Color(0xFFDDEFF8),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Column(
-              children: [
-                Icon(
-                  Icons.luggage_outlined,
-                  size: 48,
-                  color: Color(0xFF769BB2),
+            child: const Text(
+              'SAMPLE DATA · PREVIEW',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: _navy,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          if (upcomingTrips.isNotEmpty) ...[
+            _buildTripCard(upcomingTrips.first, featured: true),
+
+            if (upcomingTrips.length > 1) ...[
+              const SizedBox(height: 28),
+              const Text(
+                'Coming up next',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: _navy,
                 ),
-                SizedBox(height: 16),
+              ),
+              const SizedBox(height: 14),
+
+              ...upcomingTrips
+                  .skip(1)
+                  .take(3)
+                  .map(
+                    (trip) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _buildTripCard(trip),
+                    ),
+                  ),
+
+              if (upcomingTrips.length > 4) ...[
+                const SizedBox(height: 4),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            backgroundColor: _canvas,
+                            appBar: AppBar(
+                              title: const Text('Upcoming trips'),
+                              backgroundColor: _canvas,
+                              foregroundColor: _navy,
+                            ),
+                            body: ListView.separated(
+                              padding: const EdgeInsets.all(20),
+                              itemCount: upcomingTrips.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (context, index) =>
+                                  _buildTripCard(upcomingTrips[index]),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    label: Text(
+                      'View all ${upcomingTrips.length} upcoming trips >',
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ] else
+            const Text('No upcoming trips.'),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryCard({
+    required IconData icon,
+    required String value,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFDDEFF8) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? const Color(0xFF769BB2) : Colors.transparent,
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 23, color: const Color(0xFF527D9B)),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+                color: _navy,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: _muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTripCard(Map<String, dynamic> trip, {bool featured = false}) {
+    final departure = trip['departure'] as DateTime;
+
+    final time =
+        '${departure.hour.toString().padLeft(2, '0')}:'
+        '${departure.minute.toString().padLeft(2, '0')}';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: featured ? const Color(0xFFDDEFF8) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                trip['icon'] as IconData,
+                size: 19,
+                color: const Color(0xFF769BB2),
+              ),
+              if (featured) ...[
+                const SizedBox(width: 8),
                 Text(
-                  'No trips yet',
+                  trip['status'] == 'ongoing'
+                      ? 'CURRENTLY TRAVELLING'
+                      : 'YOUR NEXT TRIP',
                   style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: _navy,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ],
+              const Spacer(),
+              Text(
+                '${trip['transport']} · $time',
+                style: const TextStyle(fontSize: 12, color: _muted),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+
+          Text(
+            _formatTripDate(departure),
+            style: const TextStyle(fontSize: 14, color: _muted),
+          ),
+
+          const SizedBox(height: 18),
+
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  trip['from'] as String,
+                  style: TextStyle(
+                    fontSize: featured ? 22 : 18,
+                    fontWeight: FontWeight.bold,
                     color: _navy,
                   ),
                 ),
-                SizedBox(height: 8),
-                Text(
-                  'Scan or upload a ticket to start tracking your journey.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: _muted),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Icon(
+                  Icons.arrow_forward_rounded,
+                  color: Color(0xFF769BB2),
                 ),
-              ],
-            ),
+              ),
+              Expanded(
+                child: Text(
+                  trip['to'] as String,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: featured ? 22 : 18,
+                    fontWeight: FontWeight.bold,
+                    color: _navy,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  String _formatTripDate(DateTime date) {
+    const weekdays = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    return '${weekdays[date.weekday - 1]}, '
+        '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
   Widget _buildProfile(String? name, String email) {
