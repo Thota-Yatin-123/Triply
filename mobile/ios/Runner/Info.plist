@@ -9,7 +9,9 @@
                 <array>
                     <string>com.triply.app</string>
                 </array>
-            </dict>
+                <key>NSCameraUsageDescription</key>
+    <string>Triply uses your camera to scan travel ticket QR codes and barcodes.</string>
+</dict>
         </array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
