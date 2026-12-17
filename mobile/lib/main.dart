@@ -10,6 +10,7 @@ import 'core/common/triply_feedback.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
+import 'features/trips/trip_card.dart';
 
 const supabaseUrl = 'https://qntzntrumqprtyljfair.supabase.co';
 const supabasePublishableKey = 'sb_publishable_7n3MqBzs0xRGHGSXDjR5eQ_hnsTZMwz';
@@ -140,7 +141,23 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   Widget build(BuildContext context) {
     final user = supabase.auth.currentUser;
-    final name = user?.userMetadata?['full_name'] as String?;
+    final metadata = user?.userMetadata ?? <String, dynamic>{};
+    final firstName = (metadata['first_name'] as String?)?.trim() ?? '';
+    final storedLastName = (metadata['last_name'] as String?)?.trim() ?? '';
+    final fullName = (metadata['full_name'] as String?)?.trim() ?? '';
+    final legacyNameParts = fullName
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    final greetingName = storedLastName.isNotEmpty
+        ? storedLastName
+        : legacyNameParts.isNotEmpty
+        ? legacyNameParts.last
+        : null;
+    final profileName = [
+      firstName,
+      storedLastName,
+    ].where((part) => part.isNotEmpty).join(' ');
 
     return Scaffold(
       backgroundColor: _canvas,
@@ -162,10 +179,15 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
       body: _selectedIndex == 0
-          ? _buildHome(name)
+          ? _buildHome(greetingName)
           : _selectedIndex == 1
           ? _buildMyTrips()
-          : _buildProfile(name, user?.email ?? ''),
+          : _buildProfile(
+              profileName.isNotEmpty
+                  ? profileName
+                  : (fullName.isNotEmpty ? fullName : null),
+              user?.email ?? '',
+            ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: FloatingActionButton(
         onPressed: _showScanMessage,
@@ -663,7 +685,7 @@ class _AccountScreenState extends State<AccountScreen> {
           const SizedBox(height: 18),
 
           if (upcomingTrips.isNotEmpty) ...[
-            _buildTripCard(upcomingTrips.first, featured: true),
+            _buildHomeTripCard(upcomingTrips.first, featured: true),
 
             if (upcomingTrips.length > 1) ...[
               const SizedBox(height: 28),
@@ -683,7 +705,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   .map(
                     (trip) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: _buildTripCard(trip),
+                      child: _buildHomeTripCard(trip),
                     ),
                   ),
 
@@ -708,7 +730,7 @@ class _AccountScreenState extends State<AccountScreen> {
                               separatorBuilder: (_, _) =>
                                   const SizedBox(height: 12),
                               itemBuilder: (context, index) =>
-                                  _buildTripCard(upcomingTrips[index]),
+                                  _buildHomeTripCard(upcomingTrips[index]),
                             ),
                           ),
                         ),
@@ -726,6 +748,14 @@ class _AccountScreenState extends State<AccountScreen> {
         ],
       ),
     );
+  }
+
+  /// Home's ticket-style trip card. My Trips keeps using [_buildTripCard].
+  Widget _buildHomeTripCard(
+    Map<String, dynamic> trip, {
+    bool featured = false,
+  }) {
+    return TripCard(trip: TripCardData.fromMap(trip), featured: featured);
   }
 
   Widget _summaryCard({

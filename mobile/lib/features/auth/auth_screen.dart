@@ -22,7 +22,8 @@ class _AuthScreenState extends State<AuthScreen> {
   // Replaced when the mode changes so stale field errors disappear while the
   // typed text (held by the controllers below) is kept.
   GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
@@ -39,7 +40,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -124,7 +126,13 @@ class _AuthScreenState extends State<AuthScreen> {
             email: email,
             password: password,
             emailRedirectTo: authRedirectUrl,
-            data: {'full_name': _nameController.text.trim()},
+            data: {
+              'first_name': _firstNameController.text.trim(),
+              'last_name': _lastNameController.text.trim(),
+              'full_name':
+                  '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'
+                      .trim(),
+            },
           );
 
           if (response.session != null) {
@@ -239,21 +247,55 @@ class _AuthScreenState extends State<AuthScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (_mode == AuthMode.signUp) ...[
-                              TriplyTextField(
-                                controller: _nameController,
-                                label: 'Full name',
-                                icon: Icons.person_outline_rounded,
-                                textCapitalization: TextCapitalization.words,
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.name],
-                                autovalidateMode: _autovalidate,
-                                validator: (value) {
-                                  if (_mode != AuthMode.signUp) return null;
-                                  if (value == null || value.trim().isEmpty) {
-                                    return 'Enter your name';
-                                  }
-                                  return null;
-                                },
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: TriplyTextField(
+                                      controller: _firstNameController,
+                                      label: 'First name',
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      autofillHints: const [
+                                        AutofillHints.givenName,
+                                      ],
+                                      autovalidateMode: _autovalidate,
+                                      validator: (value) {
+                                        if (_mode != AuthMode.signUp)
+                                          return null;
+                                        if (value == null ||
+                                            value.trim().isEmpty) {
+                                          return 'Enter first name';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: TriplySpacing.sm),
+                                  Expanded(
+                                    child: TriplyTextField(
+                                      controller: _lastNameController,
+                                      label: 'Last name',
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      autofillHints: const [
+                                        AutofillHints.familyName,
+                                      ],
+                                      autovalidateMode: _autovalidate,
+                                      validator: (value) {
+                                        if (_mode != AuthMode.signUp)
+                                          return null;
+                                        if (value == null ||
+                                            value.trim().isEmpty) {
+                                          return 'Enter last name';
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: TriplySpacing.md),
                             ],
