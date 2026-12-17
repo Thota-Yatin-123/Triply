@@ -21,6 +21,10 @@ abstract final class TriplyColors {
   static const skyPressed = Color(0xFF93C3E8);
   static const skyDisabled = Color(0xFFDCE8F1);
   static const skyDeep = Color(0xFF34607F); // links, focus ring, spinners
+  static const skyTint = Color(0xFFDDEFF8); // selected chips, tinted surfaces
+  static const navy = Color(
+    0xFF18364D,
+  ); // deep navy: camera surface, nav accents
   static const peach = Color(0xFFFFDFCB); // warm accent (decorative only)
 
   // Text
@@ -111,6 +115,21 @@ abstract final class TriplyRadii {
 
   static BorderRadius get controlRadius => BorderRadius.circular(control);
   static BorderRadius get cardRadius => BorderRadius.circular(card);
+}
+
+/// Soft, sky-tinted shadows shared by raised surfaces.
+abstract final class TriplyShadows {
+  /// Resting surfaces such as result cards and the camera preview.
+  static const card = <BoxShadow>[
+    BoxShadow(color: Color(0x1434607F), blurRadius: 18, offset: Offset(0, 6)),
+    BoxShadow(color: Color(0x0A34607F), blurRadius: 4, offset: Offset(0, 1)),
+  ];
+
+  /// Floating chrome such as the bottom navigation.
+  static const floating = <BoxShadow>[
+    BoxShadow(color: Color(0x2434607F), blurRadius: 28, offset: Offset(0, 10)),
+    BoxShadow(color: Color(0x1234607F), blurRadius: 6, offset: Offset(0, 2)),
+  ];
 }
 
 /// Icon sizes. Icons are always the rounded or outlined Material variants.

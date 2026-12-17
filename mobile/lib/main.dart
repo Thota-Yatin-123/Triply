@@ -1,12 +1,11 @@
 import 'dart:async';
 
-import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:file_picker/file_picker.dart';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/common/triply_feedback.dart';
+import 'features/scanner/ticket_scanner_screen.dart';
+import 'core/common/triply_bottom_nav.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
@@ -149,11 +148,14 @@ class _AccountScreenState extends State<AccountScreen> {
         .split(RegExp(r'\s+'))
         .where((part) => part.isNotEmpty)
         .toList();
-    final greetingName = storedLastName.isNotEmpty
-        ? storedLastName
-        : legacyNameParts.isNotEmpty
-        ? legacyNameParts.last
-        : null;
+    final greetingName = [
+      firstName,
+      storedLastName.isNotEmpty
+          ? storedLastName
+          : (firstName.isEmpty && legacyNameParts.isNotEmpty
+                ? legacyNameParts.last
+                : ''),
+    ].where((part) => part.isNotEmpty).join(' ');
     final profileName = [
       firstName,
       storedLastName,
@@ -188,80 +190,10 @@ class _AccountScreenState extends State<AccountScreen> {
                   : (fullName.isNotEmpty ? fullName : null),
               user?.email ?? '',
             ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showScanMessage,
-        tooltip: 'Scan or upload ticket',
-        backgroundColor: _blue,
-        foregroundColor: _navy,
-        elevation: 3,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.document_scanner_outlined, size: 27),
-      ),
-      bottomNavigationBar: BottomAppBar(
-        color: Colors.white,
-        elevation: 8,
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 9,
-        child: SizedBox(
-          height: 66,
-          child: Row(
-            children: [
-              Expanded(
-                child: _navItem(
-                  icon: Icons.home_outlined,
-                  label: 'Home',
-                  selected: _selectedIndex == 0,
-                  onTap: () => setState(() => _selectedIndex = 0),
-                ),
-              ),
-              const Expanded(child: SizedBox()),
-              const SizedBox(width: 64),
-              Expanded(
-                child: _navItem(
-                  icon: Icons.luggage_outlined,
-                  label: 'My Trips',
-                  selected: _selectedIndex == 1,
-                  onTap: () => setState(() => _selectedIndex = 1),
-                ),
-              ),
-              Expanded(
-                child: _navItem(
-                  icon: Icons.person_outline,
-                  label: 'Profile',
-                  selected: _selectedIndex == 2,
-                  onTap: () => setState(() => _selectedIndex = 2),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _navItem({
-    required IconData icon,
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 24, color: selected ? _navy : _muted),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              color: selected ? _navy : _muted,
-            ),
-          ),
-        ],
+      bottomNavigationBar: TriplyBottomNav(
+        selectedIndex: _selectedIndex,
+        onSelected: (index) => setState(() => _selectedIndex = index),
+        onScan: _showScanMessage,
       ),
     );
   }
@@ -847,295 +779,6 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class TicketScannerScreen extends StatefulWidget {
-  const TicketScannerScreen({super.key});
-
-  @override
-  State<TicketScannerScreen> createState() => _TicketScannerScreenState();
-}
-
-class _TicketScannerScreenState extends State<TicketScannerScreen> {
-  late final MobileScannerController _cameraController =
-      MobileScannerController(
-        facing: CameraFacing.back,
-        detectionSpeed: DetectionSpeed.normal,
-      );
-
-  bool _hasResult = false;
-  bool _isPickingFile = false;
-  String? _result;
-  String? _fileName;
-  bool _isBarcode = false;
-
-  void _onDetect(BarcodeCapture capture) {
-    if (_hasResult) return;
-
-    for (final barcode in capture.barcodes) {
-      final value = barcode.rawValue;
-
-      if (value != null && value.trim().isNotEmpty) {
-        setState(() {
-          _hasResult = true;
-          _isBarcode = true;
-          _result = value.trim();
-          _fileName = null;
-        });
-        return;
-      }
-    }
-  }
-
-  Future<void> _pickTicket() async {
-    if (_isPickingFile) return;
-
-    setState(() => _isPickingFile = true);
-
-    try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-      );
-
-      if (!mounted) return;
-
-      if (files.isNotEmpty) {
-        setState(() {
-          _hasResult = true;
-          _isBarcode = false;
-          _result = null;
-          _fileName = files.first.name;
-        });
-      }
-    } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not select that file. Please try again.'),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isPickingFile = false);
-      }
-    }
-  }
-
-  void _scanAgain() {
-    setState(() {
-      _hasResult = false;
-      _result = null;
-      _fileName = null;
-      _isBarcode = false;
-    });
-  }
-
-  @override
-  void dispose() {
-    _cameraController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFEEF6FB),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFEEF6FB),
-        foregroundColor: const Color(0xFF18364D),
-        elevation: 0,
-        title: const Text(
-          'Add a ticket',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text(
-              'Scan your ticket',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF18364D),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Position your ticket QR code or barcode inside the camera.',
-              style: TextStyle(fontSize: 14, color: Color(0xFF8297A5)),
-            ),
-            const SizedBox(height: 22),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: SizedBox(
-                height: 300,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    MobileScanner(
-                      controller: _cameraController,
-                      fit: BoxFit.cover,
-                      onDetect: _onDetect,
-                      placeholderBuilder: (context) => const ColoredBox(
-                        color: Color(0xFF18364D),
-                        child: Center(
-                          child: CircularProgressIndicator(color: Colors.white),
-                        ),
-                      ),
-                      errorBuilder: (context, error) => ColoredBox(
-                        color: const Color(0xFF18364D),
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              'Camera unavailable: ${error.errorCode.name}',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Center(
-                      child: Container(
-                        width: 230,
-                        height: 170,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white, width: 3),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                    if (_hasResult)
-                      Container(
-                        color: const Color(0xFF18364D).withValues(alpha: 0.8),
-                        child: const Center(
-                          child: Icon(
-                            Icons.check_circle_outline,
-                            color: Colors.white,
-                            size: 60,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Center(
-              child: Text(
-                'Camera scanning supports QR codes and barcodes.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Color(0xFF8297A5)),
-              ),
-            ),
-            const SizedBox(height: 24),
-            if (_hasResult) ...[
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.check_circle,
-                          color: Color(0xFF527D9B),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _isBarcode ? 'Code detected' : 'Ticket selected',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF18364D),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SelectableText(
-                      _isBarcode ? _result! : _fileName!,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF527D9B),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Ticket detail extraction will be available in the next stage.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF8297A5)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _scanAgain,
-                  child: const Text('Scan another ticket'),
-                ),
-              ),
-            ] else ...[
-              const SizedBox(height: 8),
-              const Row(
-                children: [
-                  Expanded(child: Divider(color: Color(0xFFD1DEE7))),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'OR',
-                      style: TextStyle(
-                        color: Color(0xFF8297A5),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  Expanded(child: Divider(color: Color(0xFFD1DEE7))),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _isPickingFile ? null : _pickTicket,
-                  icon: const Icon(Icons.upload_file_outlined),
-                  label: Text(
-                    _isPickingFile ? 'Opening files...' : 'Upload PDF or image',
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF18364D),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    side: const BorderSide(color: Color(0xFF769BB2)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Center(
-                child: Text(
-                  'Supported formats: PDF, JPG, JPEG and PNG',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF8297A5)),
-                ),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }
