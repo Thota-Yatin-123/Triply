@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import 'features/profile/profile_screen.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/common/triply_feedback.dart';
@@ -227,18 +230,6 @@ class _AccountScreenState extends State<AccountScreen> {
   static const Color _canvas = Color(0xFFEEF6FB);
   static const Color _navy = Color(0xFF18364D);
   static const Color _muted = Color(0xFF8297A5);
-  static const Color _blue = Color(0xFFB8DCEF);
-
-  Future<void> _signOut() async {
-    try {
-      await supabase.auth.signOut();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sign out failed. Please try again.')),
-      );
-    }
-  }
 
   void _showScanMessage() async {
     final saved = await Navigator.of(context).push<bool>(
@@ -633,48 +624,6 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildProfile(String? name, String email) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 20),
-          const CircleAvatar(
-            radius: 38,
-            backgroundColor: _blue,
-            child: Icon(Icons.person_outline, size: 40, color: _navy),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            name?.isNotEmpty == true ? name! : 'Triply User',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.w600,
-              color: _navy,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            email,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: _muted),
-          ),
-          const SizedBox(height: 36),
-          OutlinedButton.icon(
-            onPressed: _signOut,
-            icon: const Icon(Icons.logout),
-            label: const Text('Sign out'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _navy,
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return ProfileScreen(name: name, email: email, tripCount: _trips.length);
   }
 }
