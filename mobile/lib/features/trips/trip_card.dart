@@ -28,6 +28,7 @@ class TripCard extends StatelessWidget {
     required this.trip,
     this.featured = false,
     this.onTap,
+    this.onEdit,
     super.key,
   });
 
@@ -35,6 +36,7 @@ class TripCard extends StatelessWidget {
   final bool featured;
   final VoidCallback? onTap;
 
+  final VoidCallback? onEdit;
   @override
   Widget build(BuildContext context) {
     // The stub has a fixed height so the notches can be placed exactly. To keep
@@ -94,6 +96,7 @@ class TripCard extends StatelessWidget {
                                   : 'YOUR NEXT TRIP')
                             : null,
                         showLiveDot: featured && trip.isOngoing,
+                        onEdit: onEdit,
                       ),
                       const SizedBox(height: 18),
                       _RouteRow(trip: trip, style: style, large: featured),
@@ -240,11 +243,13 @@ class _Header extends StatelessWidget {
     required this.style,
     required this.badge,
     required this.showLiveDot,
+    this.onEdit,
   });
 
   final _ModeStyle style;
   final String? badge;
   final bool showLiveDot;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -271,9 +276,31 @@ class _Header extends StatelessWidget {
         Expanded(
           child: Align(
             alignment: Alignment.centerRight,
-            child: badge == null
-                ? const SizedBox.shrink()
-                : _Badge(text: badge!, showLiveDot: showLiveDot),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (badge != null)
+                  _Badge(text: badge!, showLiveDot: showLiveDot),
+                if (onEdit != null) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Edit trip',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: onEdit,
+                    icon: const Icon(
+                      Icons.edit_outlined,
+                      size: 18,
+                      color: TriplyColors.skyDeep,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ],

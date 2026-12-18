@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'features/profile/profile_screen.dart';
+import 'features/home/triply_home_screen.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,6 +15,7 @@ import 'features/splash/triply_splash_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
 import 'features/trips/trip_card.dart';
+import 'features/trips/edit_trip_screen.dart';
 
 const supabaseUrl = 'https://qntzntrumqprtyljfair.supabase.co';
 const supabasePublishableKey = 'sb_publishable_7n3MqBzs0xRGHGSXDjR5eQ_hnsTZMwz';
@@ -172,16 +174,11 @@ class _AccountScreenState extends State<AccountScreen> {
       final trips = (rows as List).map((row) {
         final data = Map<String, dynamic>.from(row as Map);
         return <String, dynamic>{
+          ...data,
           'from': data['origin'] ?? '',
           'to': data['destination'] ?? '',
           'departure': DateTime.parse(data['departure'].toString()).toLocal(),
           'transport': data['transport'] ?? 'other',
-          'from_code': data['from_code'],
-          'to_code': data['to_code'],
-          'carrier': data['carrier'],
-          'service_number': data['service_number'],
-          'coach': data['coach'],
-          'seat': data['seat'],
           'status': data['status'] ?? 'upcoming',
         };
       }).toList();
@@ -230,6 +227,16 @@ class _AccountScreenState extends State<AccountScreen> {
   static const Color _canvas = Color(0xFFEEF6FB);
   static const Color _navy = Color(0xFF18364D);
   static const Color _muted = Color(0xFF8297A5);
+
+  Future<void> _editTrip(Map<String, dynamic> trip) async {
+    final updated = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => EditTripScreen(trip: trip)));
+
+    if (updated == true && mounted) {
+      await _loadTrips();
+    }
+  }
 
   void _showScanMessage() async {
     final saved = await Navigator.of(context).push<bool>(
@@ -285,7 +292,12 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
       body: _selectedIndex == 0
-          ? _buildHome(greetingName)
+          ? TriplyHomeScreen(
+              name: greetingName,
+              trips: _trips,
+              isLoading: _isLoadingTrips,
+              loadError: _tripLoadError,
+            )
           : _selectedIndex == 1
           ? _buildMyTrips()
           : _buildProfile(
@@ -422,160 +434,6 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Widget _buildHome(String? name) {
-    final now = DateTime.now();
-    final hour = now.hour;
-
-    final greeting = hour < 12
-        ? 'Good morning'
-        : hour < 17
-        ? 'Good afternoon'
-        : 'Good evening';
-
-    final displayName = name?.trim().isNotEmpty == true
-        ? name!.trim()
-        : 'Traveller';
-
-    if (_isLoadingTrips || _tripLoadError != null) {
-      return _tripLoadState();
-    }
-
-    final upcomingTrips =
-        _trips.where((trip) {
-          final departure = trip['departure'] as DateTime;
-          return trip['status'] == 'upcoming' && departure.isAfter(now);
-        }).toList()..sort(
-          (a, b) => (a['departure'] as DateTime).compareTo(
-            b['departure'] as DateTime,
-          ),
-        );
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 8),
-
-          Text(
-            '$greeting,',
-            style: const TextStyle(fontSize: 17, color: _muted),
-          ),
-          const SizedBox(height: 4),
-
-          Text(
-            displayName,
-            style: const TextStyle(
-              fontSize: 29,
-              fontWeight: FontWeight.bold,
-              color: _navy,
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          const Text(
-            'Ready for your next journey?',
-            style: TextStyle(fontSize: 15, color: _muted),
-          ),
-
-          const SizedBox(height: 28),
-
-          Row(
-            children: [
-              const Text(
-                'Upcoming trips',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                  color: _navy,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${upcomingTrips.length} trips',
-                style: const TextStyle(color: _muted, fontSize: 13),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 8),
-
-          const SizedBox(height: 18),
-
-          if (upcomingTrips.isNotEmpty) ...[
-            _buildHomeTripCard(upcomingTrips.first, featured: true),
-
-            if (upcomingTrips.length > 1) ...[
-              const SizedBox(height: 28),
-              const Text(
-                'Coming up next',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: _navy,
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              ...upcomingTrips
-                  .skip(1)
-                  .take(3)
-                  .map(
-                    (trip) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _buildHomeTripCard(trip),
-                    ),
-                  ),
-
-              if (upcomingTrips.length > 4) ...[
-                const SizedBox(height: 4),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => Scaffold(
-                            backgroundColor: _canvas,
-                            appBar: AppBar(
-                              title: const Text('Upcoming trips'),
-                              backgroundColor: _canvas,
-                              foregroundColor: _navy,
-                            ),
-                            body: ListView.separated(
-                              padding: const EdgeInsets.all(20),
-                              itemCount: upcomingTrips.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (context, index) =>
-                                  _buildHomeTripCard(upcomingTrips[index]),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                    label: Text(
-                      'View all ${upcomingTrips.length} upcoming trips >',
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ] else
-            const Text('No upcoming trips.'),
-        ],
-      ),
-    );
-  }
-
-  /// Home's ticket-style trip card. My Trips keeps using [_buildTripCard].
-  Widget _buildHomeTripCard(
-    Map<String, dynamic> trip, {
-    bool featured = false,
-  }) {
-    return TripCard(trip: TripCardData.fromMap(trip), featured: featured);
-  }
-
   Widget _summaryCard({
     required IconData icon,
     required String value,
@@ -620,7 +478,11 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildTripCard(Map<String, dynamic> trip, {bool featured = false}) {
-    return _buildHomeTripCard(trip, featured: featured);
+    return TripCard(
+      trip: TripCardData.fromMap(trip),
+      featured: featured,
+      onEdit: () => _editTrip(trip),
+    );
   }
 
   Widget _buildProfile(String? name, String email) {

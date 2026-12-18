@@ -1,9 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show Uint8List;
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -11,9 +13,24 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../core/common/triply_buttons.dart';
 import '../../core/common/triply_feedback.dart';
 import '../../core/theme/triply_tokens.dart';
+import 'ticket_models.dart';
+import 'ticket_response.dart';
+import 'ticket_review_form.dart';
+import 'ticket_upload_service.dart';
 
 /// Radius shared by the camera preview and the result card.
 const double _kSurfaceRadius = 20;
+
+/// Largest ticket file accepted. Matches the backend limit, so a too-large
+/// file is refused on the phone instead of after a slow upload.
+const int _kMaxUploadBytes = 15 * 1024 * 1024;
+
+const List<String> _kAllowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
+
+/// Where an uploaded ticket is in its journey. Each stage has its own
+/// message, so the screen never says "Opening files…" while it is really
+/// uploading or reading the ticket.
+enum _Stage { idle, picking, reading, uploading, analysing }
 
 /// Add a ticket by scanning its QR code / barcode, or by uploading a file.
 class TicketScannerScreen extends StatefulWidget {
@@ -38,138 +55,34 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
   );
 
   bool _hasResult = false;
-  bool _isPickingFile = false;
   String? _result;
   String? _fileName;
   bool _isBarcode = false;
-  Map<String, dynamic>? _ticketDetails;
-  final Map<String, TextEditingController> _fieldControllers = {};
+
+  // Upload flow.
+  _Stage _stage = _Stage.idle;
+  double? _progress;
+  TicketUploadException? _uploadError;
+  PlatformFile? _pickedFile;
+  TicketUploadService? _uploadService;
+
+  // Review flow.
+  TicketDraft? _draft;
+  int _draftId = 0;
+  Map<String, String> _errors = {};
   bool _isSaving = false;
 
-  String _field(String key) => _fieldControllers[key]?.text.trim() ?? '';
-
-  void _prepareReview(Map<String, dynamic> ticket) {
-    for (final controller in _fieldControllers.values) {
-      controller.dispose();
-    }
-    _fieldControllers.clear();
-
-    for (final key in [
-      'origin',
-      'destination',
-      'departure',
-      'transport_type',
-      'operator',
-      'service_number',
-      'passenger',
-      'booking_reference',
-      'seat',
-      'coach',
-      'origin_code',
-      'destination_code',
-      'boarding_point',
-      'dropping_point',
-    ]) {
-      _fieldControllers[key] = TextEditingController(
-        text: ticket[key]?.toString() ?? '',
-      );
-    }
-  }
-
-  Future<void> _saveTrip() async {
-    if (_isSaving || _ticketDetails == null) return;
-
-    final origin = _field('origin');
-    final destination = _field('destination');
-    final departureText = _field('departure');
-
-    if (origin.isEmpty || destination.isEmpty || departureText.isEmpty) {
-      context.feedback.error(
-        'Please enter the origin, destination and departure date.',
-        title: 'Missing trip details',
-      );
-      return;
-    }
-
-    final departure = DateTime.tryParse(departureText);
-    if (departure == null) {
-      context.feedback.error(
-        'Enter a valid departure date and time in ISO format.',
-        title: 'Invalid departure',
-      );
-      return;
-    }
-
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) {
-      context.feedback.error('Please sign in again.', title: 'Session expired');
-      return;
-    }
-
-    final rawTransport = _field('transport_type').toLowerCase();
-    final transport = ['flight', 'train', 'bus'].contains(rawTransport)
-        ? rawTransport
-        : 'other';
-
-    setState(() => _isSaving = true);
-
-    try {
-      await Supabase.instance.client.from('trips').insert({
-        'user_id': user.id,
-        'transport': transport,
-        'origin': origin,
-        'destination': destination,
-        'from_code': _field('origin_code').isEmpty
-            ? null
-            : _field('origin_code'),
-        'to_code': _field('destination_code').isEmpty
-            ? null
-            : _field('destination_code'),
-        'departure': departure.toIso8601String(),
-        'carrier': _field('operator').isEmpty ? null : _field('operator'),
-        'service_number': _field('service_number').isEmpty
-            ? null
-            : _field('service_number'),
-        'passenger': _field('passenger').isEmpty ? null : _field('passenger'),
-        'booking_reference': _field('booking_reference').isEmpty
-            ? null
-            : _field('booking_reference'),
-        'seat': _field('seat').isEmpty ? null : _field('seat'),
-        'coach': _field('coach').isEmpty ? null : _field('coach'),
-        'boarding_point': _field('boarding_point').isEmpty
-            ? null
-            : _field('boarding_point'),
-        'dropping_point': _field('dropping_point').isEmpty
-            ? null
-            : _field('dropping_point'),
-        'status': departure.isAfter(DateTime.now()) ? 'upcoming' : 'completed',
-      });
-
-      if (!mounted) return;
-      context.feedback.success(
-        'Your trip has been saved.',
-        title: 'Trip added',
-      );
-      Navigator.of(context).pop(true);
-    } catch (error) {
-      if (!mounted) return;
-      context.feedback.error(
-        error.toString().replaceFirst('Exception: ', ''),
-        title: 'Could not save trip',
-      );
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
+  bool get _isBusy => _stage != _Stage.idle;
 
   @override
   void initState() {
     super.initState();
     _sweep.repeat(reverse: true);
+    _recoverLostPick();
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (_hasResult) return;
+    if (_hasResult || _isBusy) return;
 
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue;
@@ -187,116 +100,359 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
     }
   }
 
-  Future<void> _pickTicket() async {
-    if (_isPickingFile) return;
+  // ---- Picking and uploading ------------------------------------------
 
-    setState(() => _isPickingFile = true);
-
+  /// Android can destroy this activity while the system file picker is open
+  /// (low memory, "Don't keep activities"). The pending `pickFile()` call
+  /// then never completes, which is what made the screen look stuck. The
+  /// plugin keeps the result, so it is collected here when the screen starts.
+  Future<void> _recoverLostPick() async {
+    if (kIsWeb || !Platform.isAndroid) return;
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-      );
+      final platform = FilePickerPlatform.instance;
+      if (platform is! FilePickerAndroid) return;
+      final lost = await platform.retrieveLostData();
+      if (lost == null || !mounted || _isBusy || _hasResult) return;
 
-      if (!mounted || files.isEmpty) return;
-
-      final picked = files.first;
-
-      if (!picked.name.toLowerCase().endsWith('.pdf')) {
-        context.feedback.error(
-          'Image ticket extraction is not available yet. Please select a PDF.',
-          title: 'Unsupported format',
+      if (lost.exception != null) {
+        _showUploadError(
+          const TicketUploadException(
+            TicketUploadErrorKind.fileAccess,
+            'Android closed Triply while you were choosing a file, and the '
+            'file could not be recovered. Please choose it again.',
+          ),
         );
         return;
       }
+      if (lost.files.isEmpty) return;
+      await _processFile(lost.files.first);
+    } catch (error) {
+      if (kDebugMode) debugPrint('Lost-pick recovery failed: $error');
+    }
+  }
 
-      final filePath = picked.path;
-      if (filePath == null) {
-        throw Exception('Could not read the selected PDF.');
+  Future<void> _pickTicket() async {
+    if (_isBusy || _isSaving) return;
+
+    setState(() {
+      _stage = _Stage.picking;
+      _uploadError = null;
+      _progress = null;
+    });
+
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: _kAllowedExtensions,
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      _showUploadError(
+        TicketUploadException(
+          TicketUploadErrorKind.fileAccess,
+          error.code == 'already_active'
+              ? 'The file picker is already open. Close it and try again.'
+              : 'Could not open the file picker. Please try again.',
+        ),
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showUploadError(
+        const TicketUploadException(
+          TicketUploadErrorKind.fileAccess,
+          'Could not open the file picker. Please try again.',
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    if (picked == null) {
+      // The user backed out of the picker. That is not an error.
+      setState(() => _stage = _Stage.idle);
+      return;
+    }
+    await _processFile(picked);
+  }
+
+  /// Checks, reads and uploads [picked], then shows the review form.
+  Future<void> _processFile(PlatformFile picked) async {
+    final service = TicketUploadService();
+    _uploadService = service;
+    _pickedFile = picked;
+
+    try {
+      setState(() {
+        _stage = _Stage.reading;
+        _uploadError = null;
+        _progress = null;
+        _fileName = picked.name;
+      });
+
+      final extension = picked.name.contains('.')
+          ? picked.name.split('.').last.toLowerCase()
+          : '';
+      if (!_kAllowedExtensions.contains(extension)) {
+        throw const TicketUploadException(
+          TicketUploadErrorKind.unsupported,
+          'Please choose a PDF, JPG, JPEG or PNG file.',
+        );
       }
 
-      final bytes = await File(filePath).readAsBytes();
+      final Uint8List bytes;
+      try {
+        final size = await picked.length();
+        if (size == null) {
+          throw const TicketUploadException(
+            TicketUploadErrorKind.unreadable,
+            'Could not determine the file size. Please choose another file.',
+          );
+        }
+        if (size == 0) {
+          throw const TicketUploadException(
+            TicketUploadErrorKind.unreadable,
+            'That file is empty. Please choose another one.',
+          );
+        }
+        if (size > _kMaxUploadBytes) {
+          throw const TicketUploadException(
+            TicketUploadErrorKind.tooLarge,
+            'That file is larger than 15 MB. Please choose a smaller one.',
+          );
+        }
+        bytes = await picked.readAsBytes().timeout(const Duration(seconds: 30));
+      } on TicketUploadException {
+        rethrow;
+      } on TimeoutException {
+        throw const TicketUploadException(
+          TicketUploadErrorKind.fileAccess,
+          'Reading the file took too long. If it is stored in the cloud '
+          '(for example Google Drive), download it first and try again.',
+        );
+      } catch (_) {
+        throw const TicketUploadException(
+          TicketUploadErrorKind.fileAccess,
+          'Could not read that file. Please choose it again.',
+        );
+      }
+
       final session = Supabase.instance.client.auth.currentSession;
-
       if (session == null) {
-        throw Exception('Please sign in again before uploading a ticket.');
-      }
-
-      final request = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://172.16.199.116:8001/tickets/parse/pdf'),
-      );
-
-      request.headers['Authorization'] = 'Bearer ${session.accessToken}';
-      request.files.add(
-        http.MultipartFile.fromBytes('file', bytes, filename: picked.name),
-      );
-
-      final response = await request.send().timeout(
-        const Duration(seconds: 60),
-      );
-
-      final responseBody = await response.stream.bytesToString();
-      final decoded = jsonDecode(responseBody);
-      debugPrint('TRIPLY PARSED TICKET: ${decoded["ticket"]}');
-
-      if (response.statusCode != 200) {
-        final message = decoded is Map
-            ? (decoded['detail'] ?? 'Could not extract ticket details.')
-            : 'Could not extract ticket details.';
-        throw Exception(message);
-      }
-
-      if (decoded is! Map) {
-        throw Exception('The server returned an invalid response.');
-      }
-
-      final rawTicket = decoded['ticket'] ?? decoded['data'] ?? decoded;
-
-      if (rawTicket is! Map) {
-        throw Exception('No ticket details were returned.');
+        throw const TicketUploadException(
+          TicketUploadErrorKind.unauthorized,
+          'Your session has expired. Please sign in again.',
+        );
       }
 
       if (!mounted) return;
+      setState(() {
+        _stage = _Stage.uploading;
+        _progress = 0;
+      });
+
+      final response = await service.parse(
+        bytes: bytes,
+        fileName: picked.name,
+        accessToken: session.accessToken,
+        onProgress: (value) {
+          if (!mounted || _stage == _Stage.idle) return;
+          setState(() {
+            if (value >= 1) {
+              _stage = _Stage.analysing;
+              _progress = null;
+            } else {
+              _progress = value;
+            }
+          });
+        },
+      );
+
+      if (!mounted) return;
+      if (kDebugMode) {
+        debugPrint(
+          'Ticket parsed via ${response.extractionMethod ?? 'unknown'} '
+          '(${response.extractedText.length} characters) from $kTriplyApiBaseUrl',
+        );
+      }
 
       _sweep.stop();
-      final ticket = Map<String, dynamic>.from(rawTicket);
-      _prepareReview(ticket);
-
       setState(() {
         _hasResult = true;
         _isBarcode = false;
         _result = null;
         _fileName = picked.name;
-        _ticketDetails = ticket;
+        _draft = TicketDraft.fromApi(response.ticket);
+        _draftId++;
+        _errors = {};
+        _stage = _Stage.idle;
+        _progress = null;
+        _pickedFile = null;
       });
-    } catch (error) {
+    } on TicketUploadException catch (error) {
       if (!mounted) return;
-
-      final message = error is http.ClientException || error is TimeoutException
-          ? 'Could not reach the Triply server. Check that it is running and your phone is on the same Wi-Fi.'
-          : error.toString().replaceFirst('Exception: ', '');
-
-      context.feedback.error(message, title: 'Upload failed');
-    } finally {
-      if (mounted) {
-        setState(() => _isPickingFile = false);
+      if (error.kind == TicketUploadErrorKind.cancelled) {
+        setState(() {
+          _stage = _Stage.idle;
+          _progress = null;
+        });
+        return;
       }
+      _showUploadError(error);
+    } catch (error) {
+      if (kDebugMode) debugPrint('Unexpected upload error: $error');
+      if (!mounted) return;
+      _showUploadError(
+        const TicketUploadException(
+          TicketUploadErrorKind.server,
+          'Something went wrong while reading your ticket. Please try again.',
+        ),
+      );
+    } finally {
+      if (identical(_uploadService, service)) _uploadService = null;
     }
   }
 
-  void _scanAgain() {
-    for (final controller in _fieldControllers.values) {
-      controller.dispose();
+  void _showUploadError(TicketUploadException error) {
+    setState(() {
+      _stage = _Stage.idle;
+      _progress = null;
+      _uploadError = error;
+      // A retry can reuse the same file only when it was readable at all.
+      if (!error.canRetry) _pickedFile = null;
+    });
+  }
+
+  void _cancelUpload() {
+    _uploadService?.cancel();
+    if (_stage == _Stage.picking) return;
+    setState(() {
+      _stage = _Stage.idle;
+      _progress = null;
+    });
+  }
+
+  void _retryUpload() {
+    final file = _pickedFile;
+    if (file == null) {
+      _pickTicket();
+    } else {
+      _processFile(file);
     }
-    _fieldControllers.clear();
+  }
+
+  // ---- Saving ----------------------------------------------------------
+
+  void _clearError(String key) {
+    if (_errors.containsKey(key)) {
+      setState(() => _errors = Map.of(_errors)..remove(key));
+    }
+  }
+
+  Future<void> _saveTrip() async {
+    final draft = _draft;
+    if (_isSaving || draft == null) return;
+
+    final errors = draft.validate();
+    if (errors.isNotEmpty) {
+      setState(() => _errors = errors);
+      context.feedback.error(
+        errors.values.first,
+        title: 'Check your trip details',
+      );
+      return;
+    }
+
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) {
+      context.feedback.error('Please sign in again.', title: 'Session expired');
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errors = {};
+    });
+
+    try {
+      // The same ticket must never become two trips, whether it was saved
+      // before or the button was tapped twice.
+      var existing = client.from('trips').select('user_id');
+      for (final entry in draft.duplicateFilter(user.id).entries) {
+        existing = existing.eq(entry.key, entry.value);
+      }
+      final duplicates = await existing
+          .limit(1)
+          .timeout(const Duration(seconds: 20));
+      if (duplicates.isNotEmpty) {
+        if (!mounted) return;
+        context.feedback.warning(
+          'You have already saved a trip from ${draft.values['origin']} to '
+          '${draft.values['destination']} at this time.',
+          title: 'Trip already saved',
+        );
+        return;
+      }
+
+      await client
+          .from('trips')
+          .insert(draft.toTripRow(userId: user.id, now: DateTime.now()))
+          .timeout(const Duration(seconds: 20));
+
+      if (!mounted) return;
+      context.feedback.success(
+        'Your trip has been saved.',
+        title: 'Trip added',
+      );
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      // The draft is untouched, so nothing the user typed is lost.
+      context.feedback.error(_saveErrorMessage(error), title: 'Trip not saved');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  String _saveErrorMessage(Object error) {
+    if (error is TimeoutException || error is SocketException) {
+      return 'No connection. Your details are kept, so you can try again '
+          'when you are back online.';
+    }
+    if (error is PostgrestException) {
+      final message = error.message.toLowerCase();
+      if (message.contains('row-level security') ||
+          message.contains('jwt') ||
+          message.contains('permission denied')) {
+        return 'Your account was not allowed to save this trip. Please sign '
+            'out and sign in again, then retry. Your details are kept.';
+      }
+      if (message.contains('duplicate key')) {
+        return 'This trip is already saved.';
+      }
+      return 'The trip could not be saved (${error.message}). '
+          'Your details are kept.';
+    }
+    return 'The trip could not be saved. Your details are kept, so please '
+        'try again.';
+  }
+
+  void _scanAgain() {
+    _uploadService?.cancel();
     _sweep.repeat(reverse: true);
     setState(() {
       _hasResult = false;
       _result = null;
       _fileName = null;
       _isBarcode = false;
-      _ticketDetails = null;
+      _draft = null;
+      _errors = {};
+      _stage = _Stage.idle;
+      _uploadError = null;
+      _pickedFile = null;
+      _progress = null;
     });
   }
 
@@ -311,10 +467,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
 
   @override
   void dispose() {
-    for (final controller in _fieldControllers.values) {
-      controller.dispose();
-    }
-    _fieldControllers.clear();
+    _uploadService?.cancel();
     _sweep.dispose();
     _cameraController.dispose();
     super.dispose();
@@ -343,6 +496,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
               maxWidth: TriplySpacing.maxContentWidth + 2 * TriplySpacing.lg,
             ),
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(
                 TriplySpacing.lg,
                 TriplySpacing.xs,
@@ -429,6 +583,8 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
   // ---- Below the camera -----------------------------------------------
 
   Widget _buildUpload() {
+    final error = _uploadError;
+
     return Column(
       key: const ValueKey('upload'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -451,23 +607,37 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
           ],
         ),
         const SizedBox(height: TriplySpacing.md),
-        OutlinedButton.icon(
-          onPressed: _isPickingFile ? null : _pickTicket,
-          icon: _isPickingFile
-              ? const SizedBox(
-                  width: TriplyIconSize.sm,
-                  height: TriplyIconSize.sm,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: TriplyColors.skyDeep,
-                    semanticsLabel: 'Opening files',
-                  ),
-                )
-              : const Icon(Icons.upload_file_rounded),
-          label: Text(
-            _isPickingFile ? 'Opening files…' : 'Upload PDF or image',
+        if (_stage == _Stage.reading ||
+            _stage == _Stage.uploading ||
+            _stage == _Stage.analysing)
+          _buildProgress()
+        else ...[
+          if (error != null) ...[
+            _buildUploadError(error),
+            const SizedBox(height: TriplySpacing.md),
+          ],
+          OutlinedButton.icon(
+            onPressed: _isBusy ? null : _pickTicket,
+            icon: _stage == _Stage.picking
+                ? const SizedBox(
+                    width: TriplyIconSize.sm,
+                    height: TriplyIconSize.sm,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: TriplyColors.skyDeep,
+                      semanticsLabel: 'Opening files',
+                    ),
+                  )
+                : const Icon(Icons.upload_file_rounded),
+            label: Text(
+              _stage == _Stage.picking
+                  ? 'Opening files…'
+                  : error != null
+                  ? 'Choose another file'
+                  : 'Upload PDF or image',
+            ),
           ),
-        ),
+        ],
         const SizedBox(height: TriplySpacing.sm),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -480,7 +650,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'Supported formats: PDF, JPG, JPEG and PNG',
+                'Supported formats: PDF, JPG, JPEG and PNG (up to 15 MB)',
                 textAlign: TextAlign.center,
                 style: TriplyType.caption.copyWith(
                   color: TriplyColors.inkFaint,
@@ -493,10 +663,166 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
     );
   }
 
+  Widget _buildProgress() {
+    final (title, detail) = switch (_stage) {
+      _Stage.reading => ('Reading your file…', 'Getting it ready to upload.'),
+      _Stage.uploading => (
+        'Uploading your ticket…',
+        _progress == null ? '' : '${(_progress! * 100).round()}%',
+      ),
+      _ => (
+        'Reading your ticket…',
+        'Finding the trip details. Scanned tickets can take a little longer.',
+      ),
+    };
+    const info = TriplyNoticePalette.info;
+
+    return Container(
+      padding: const EdgeInsets.all(TriplySpacing.md),
+      decoration: BoxDecoration(
+        color: TriplyColors.surface,
+        borderRadius: BorderRadius.circular(TriplyRadii.control + 4),
+        border: Border.all(color: TriplyColors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: info.iconBackground,
+                ),
+                child: Icon(
+                  Icons.upload_file_rounded,
+                  size: TriplyIconSize.md,
+                  color: info.icon,
+                ),
+              ),
+              const SizedBox(width: TriplySpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TriplyType.body.copyWith(
+                        color: TriplyColors.navy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (_fileName != null)
+                      Text(
+                        _fileName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TriplyType.caption,
+                      ),
+                  ],
+                ),
+              ),
+              if (detail.isNotEmpty && _stage == _Stage.uploading)
+                Text(
+                  detail,
+                  style: TriplyType.bodySm.copyWith(color: TriplyColors.navy),
+                ),
+            ],
+          ),
+          const SizedBox(height: TriplySpacing.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(TriplyRadii.chip),
+            child: LinearProgressIndicator(
+              value: _stage == _Stage.uploading ? _progress : null,
+              minHeight: 6,
+              color: TriplyColors.skyDeep,
+              backgroundColor: TriplyColors.skyTint,
+              semanticsLabel: title,
+            ),
+          ),
+          if (_stage == _Stage.analysing) ...[
+            const SizedBox(height: TriplySpacing.xs),
+            Text(detail, style: TriplyType.caption),
+          ],
+          const SizedBox(height: TriplySpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _cancelUpload,
+              child: const Text('Cancel'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUploadError(TicketUploadException error) {
+    const palette = TriplyNoticePalette.error;
+
+    return Container(
+      padding: const EdgeInsets.all(TriplySpacing.md),
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: BorderRadius.circular(TriplyRadii.control + 4),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                size: TriplyIconSize.md,
+                color: palette.icon,
+              ),
+              const SizedBox(width: TriplySpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'We couldn’t read your ticket',
+                      style: TriplyType.body.copyWith(
+                        color: palette.text,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      error.message,
+                      style: TriplyType.bodySm.copyWith(color: palette.text),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (error.canRetry && _pickedFile != null) ...[
+            const SizedBox(height: TriplySpacing.xs),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _retryUpload,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Try again'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildResult() {
     const success = TriplyNoticePalette.success;
     final name = _fileName ?? '';
     final isPdf = name.toLowerCase().endsWith('.pdf');
+    final draft = _draft;
 
     return Column(
       key: const ValueKey('result'),
@@ -544,7 +870,9 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
                         Text(
                           _isBarcode
                               ? 'Scanned with your camera'
-                              : 'Extracted from your PDF',
+                              : isPdf
+                              ? 'Extracted from your PDF'
+                              : 'Extracted from your image',
                           style: TriplyType.caption,
                         ),
                       ],
@@ -581,8 +909,10 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
                           ),
                           const SizedBox(width: TriplySpacing.xs),
                           Expanded(
-                            child: SelectableText(
+                            child: Text(
                               name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TriplyType.bodySm.copyWith(
                                 color: TriplyColors.skyDeep,
                               ),
@@ -592,7 +922,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
                       ),
               ),
               const SizedBox(height: TriplySpacing.sm + 2),
-              if (_ticketDetails != null) ...[
+              if (draft != null) ...[
                 const Divider(height: TriplySpacing.lg),
                 Text(
                   'Review your trip details',
@@ -600,46 +930,19 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
                 ),
                 const SizedBox(height: TriplySpacing.xs),
                 Text(
-                  'Check the extracted information and correct anything that is missing.',
+                  'Tap any field to correct it. Only what is saved with your '
+                  'trip is shown here.',
                   style: TriplyType.caption.copyWith(
                     color: TriplyColors.inkMuted,
                   ),
                 ),
                 const SizedBox(height: TriplySpacing.md),
-                ...[
-                  ('origin', 'Origin'),
-                  ('destination', 'Destination'),
-                  ('departure', 'Departure (ISO date/time)'),
-                  ('transport_type', 'Transport (flight/train/bus)'),
-                  ('operator', 'Carrier / Operator'),
-                  ('service_number', 'Service Number'),
-                  ('passenger', 'Passenger'),
-                  ('booking_reference', 'Booking Reference'),
-                  ('seat', 'Seat'),
-                  ('coach', 'Coach'),
-                  ('origin_code', 'Origin Code'),
-                  ('destination_code', 'Destination Code'),
-                  ('boarding_point', 'Boarding Point'),
-                  ('dropping_point', 'Dropping Point'),
-                ].map((field) {
-                  final key = field.$1;
-                  final label = field.$2;
-                  final controller = _fieldControllers[key]!;
-
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: TriplySpacing.sm),
-                    child: TextField(
-                      controller: controller,
-                      style: TriplyType.bodySm.copyWith(
-                        color: TriplyColors.navy,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: label,
-                        isDense: true,
-                      ),
-                    ),
-                  );
-                }),
+                TicketReviewForm(
+                  key: ValueKey('review-$_draftId'),
+                  draft: draft,
+                  errors: _errors,
+                  onEdited: _clearError,
+                ),
               ] else if (_isBarcode)
                 Text(
                   'Barcode detected successfully.',
@@ -651,7 +954,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
           ),
         ),
         const SizedBox(height: TriplySpacing.md),
-        if (_ticketDetails != null) ...[
+        if (draft != null) ...[
           TriplyPrimaryButton(
             label: 'Save trip',
             loading: _isSaving,
