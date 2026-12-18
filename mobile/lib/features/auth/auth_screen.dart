@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_feedback.dart';
 import '../../core/common/triply_feedback.dart';
@@ -29,6 +31,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   AuthMode _mode = AuthMode.signIn;
   bool _busy = false;
+  bool _googleInitialized = false;
 
   // Field errors only start live-updating after the first submit attempt.
   bool _submitted = false;
@@ -160,6 +163,49 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } catch (error) {
       _showError(error, notify);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+
+    final notify = TriplyFeedback.of(context);
+    setState(() => _busy = true);
+
+    try {
+      const webClientId =
+          '364519128255-urjnvfrtdo2t4vb50rbs134fi0j46boq.apps.googleusercontent.com';
+      const scopes = ['email', 'profile'];
+
+      final googleSignIn = GoogleSignIn.instance;
+
+      if (!_googleInitialized) {
+        await googleSignIn.initialize(serverClientId: webClientId);
+        _googleInitialized = true;
+      }
+
+      final googleUser = await googleSignIn.authenticate();
+
+      final authorization =
+          await googleUser.authorizationClient.authorizationForScopes(scopes) ??
+          await googleUser.authorizationClient.authorizeScopes(scopes);
+
+      final idToken = googleUser.authentication.idToken;
+
+      if (idToken == null) {
+        throw const AuthException('Google did not provide an ID token.');
+      }
+
+      await supabase.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+        accessToken: authorization.accessToken,
+      );
+    } catch (error) {
+      if (mounted) _showError(error, notify);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -389,7 +435,40 @@ class _AuthScreenState extends State<AuthScreen> {
                         loading: _busy,
                         onPressed: _submit,
                       ),
-                      const SizedBox(height: TriplySpacing.lg),
+                      if (!isForgot) ...[
+                        const SizedBox(height: TriplySpacing.md),
+                        Row(
+                          children: [
+                            const Expanded(child: Divider()),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TriplySpacing.md,
+                              ),
+                              child: Text(
+                                'OR',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: TriplyColors.inkMuted,
+                                ),
+                              ),
+                            ),
+                            const Expanded(child: Divider()),
+                          ],
+                        ),
+                        const SizedBox(height: TriplySpacing.md),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : _signInWithGoogle,
+                            icon: Image.asset(
+                              'assets/branding/google_logo.png',
+                              height: 20,
+                              width: 20,
+                            ),
+                            label: const Text('Continue with Google'),
+                          ),
+                        ),
+                        const SizedBox(height: TriplySpacing.md),
+                      ],
                       if (!isForgot)
                         Wrap(
                           alignment: WrapAlignment.center,
