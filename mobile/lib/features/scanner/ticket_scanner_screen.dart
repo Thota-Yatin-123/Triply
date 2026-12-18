@@ -43,6 +43,124 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
   String? _fileName;
   bool _isBarcode = false;
   Map<String, dynamic>? _ticketDetails;
+  final Map<String, TextEditingController> _fieldControllers = {};
+  bool _isSaving = false;
+
+  String _field(String key) => _fieldControllers[key]?.text.trim() ?? '';
+
+  void _prepareReview(Map<String, dynamic> ticket) {
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
+    _fieldControllers.clear();
+
+    for (final key in [
+      'origin',
+      'destination',
+      'departure',
+      'transport_type',
+      'operator',
+      'service_number',
+      'passenger',
+      'booking_reference',
+      'seat',
+      'coach',
+      'origin_code',
+      'destination_code',
+      'boarding_point',
+      'dropping_point',
+    ]) {
+      _fieldControllers[key] = TextEditingController(
+        text: ticket[key]?.toString() ?? '',
+      );
+    }
+  }
+
+  Future<void> _saveTrip() async {
+    if (_isSaving || _ticketDetails == null) return;
+
+    final origin = _field('origin');
+    final destination = _field('destination');
+    final departureText = _field('departure');
+
+    if (origin.isEmpty || destination.isEmpty || departureText.isEmpty) {
+      context.feedback.error(
+        'Please enter the origin, destination and departure date.',
+        title: 'Missing trip details',
+      );
+      return;
+    }
+
+    final departure = DateTime.tryParse(departureText);
+    if (departure == null) {
+      context.feedback.error(
+        'Enter a valid departure date and time in ISO format.',
+        title: 'Invalid departure',
+      );
+      return;
+    }
+
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      context.feedback.error('Please sign in again.', title: 'Session expired');
+      return;
+    }
+
+    final rawTransport = _field('transport_type').toLowerCase();
+    final transport = ['flight', 'train', 'bus'].contains(rawTransport)
+        ? rawTransport
+        : 'other';
+
+    setState(() => _isSaving = true);
+
+    try {
+      await Supabase.instance.client.from('trips').insert({
+        'user_id': user.id,
+        'transport': transport,
+        'origin': origin,
+        'destination': destination,
+        'from_code': _field('origin_code').isEmpty
+            ? null
+            : _field('origin_code'),
+        'to_code': _field('destination_code').isEmpty
+            ? null
+            : _field('destination_code'),
+        'departure': departure.toIso8601String(),
+        'carrier': _field('operator').isEmpty ? null : _field('operator'),
+        'service_number': _field('service_number').isEmpty
+            ? null
+            : _field('service_number'),
+        'passenger': _field('passenger').isEmpty ? null : _field('passenger'),
+        'booking_reference': _field('booking_reference').isEmpty
+            ? null
+            : _field('booking_reference'),
+        'seat': _field('seat').isEmpty ? null : _field('seat'),
+        'coach': _field('coach').isEmpty ? null : _field('coach'),
+        'boarding_point': _field('boarding_point').isEmpty
+            ? null
+            : _field('boarding_point'),
+        'dropping_point': _field('dropping_point').isEmpty
+            ? null
+            : _field('dropping_point'),
+        'status': departure.isAfter(DateTime.now()) ? 'upcoming' : 'completed',
+      });
+
+      if (!mounted) return;
+      context.feedback.success(
+        'Your trip has been saved.',
+        title: 'Trip added',
+      );
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      context.feedback.error(
+        error.toString().replaceFirst('Exception: ', ''),
+        title: 'Could not save trip',
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
   @override
   void initState() {
@@ -120,6 +238,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
 
       final responseBody = await response.stream.bytesToString();
       final decoded = jsonDecode(responseBody);
+      debugPrint('TRIPLY PARSED TICKET: ${decoded["ticket"]}');
 
       if (response.statusCode != 200) {
         final message = decoded is Map
@@ -141,12 +260,15 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
       if (!mounted) return;
 
       _sweep.stop();
+      final ticket = Map<String, dynamic>.from(rawTicket);
+      _prepareReview(ticket);
+
       setState(() {
         _hasResult = true;
         _isBarcode = false;
         _result = null;
         _fileName = picked.name;
-        _ticketDetails = Map<String, dynamic>.from(rawTicket);
+        _ticketDetails = ticket;
       });
     } catch (error) {
       if (!mounted) return;
@@ -164,6 +286,10 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
   }
 
   void _scanAgain() {
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
+    _fieldControllers.clear();
     _sweep.repeat(reverse: true);
     setState(() {
       _hasResult = false;
@@ -185,6 +311,10 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
 
   @override
   void dispose() {
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
+    _fieldControllers.clear();
     _sweep.dispose();
     _cameraController.dispose();
     super.dispose();
@@ -464,48 +594,52 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
               const SizedBox(height: TriplySpacing.sm + 2),
               if (_ticketDetails != null) ...[
                 const Divider(height: TriplySpacing.lg),
-                ..._ticketDetails!.entries
-                    .where(
-                      (entry) =>
-                          entry.value != null &&
-                          entry.value.toString().trim().isNotEmpty,
-                    )
-                    .map((entry) {
-                      final label = entry.key
-                          .replaceAll('_', ' ')
-                          .split(' ')
-                          .map(
-                            (word) => word.isEmpty
-                                ? word
-                                : '${word[0].toUpperCase()}${word.substring(1)}',
-                          )
-                          .join(' ');
+                Text(
+                  'Review your trip details',
+                  style: TriplyType.title.copyWith(color: TriplyColors.navy),
+                ),
+                const SizedBox(height: TriplySpacing.xs),
+                Text(
+                  'Check the extracted information and correct anything that is missing.',
+                  style: TriplyType.caption.copyWith(
+                    color: TriplyColors.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: TriplySpacing.md),
+                ...[
+                  ('origin', 'Origin'),
+                  ('destination', 'Destination'),
+                  ('departure', 'Departure (ISO date/time)'),
+                  ('transport_type', 'Transport (flight/train/bus)'),
+                  ('operator', 'Carrier / Operator'),
+                  ('service_number', 'Service Number'),
+                  ('passenger', 'Passenger'),
+                  ('booking_reference', 'Booking Reference'),
+                  ('seat', 'Seat'),
+                  ('coach', 'Coach'),
+                  ('origin_code', 'Origin Code'),
+                  ('destination_code', 'Destination Code'),
+                  ('boarding_point', 'Boarding Point'),
+                  ('dropping_point', 'Dropping Point'),
+                ].map((field) {
+                  final key = field.$1;
+                  final label = field.$2;
+                  final controller = _fieldControllers[key]!;
 
-                      return Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: TriplySpacing.sm,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              label,
-                              style: TriplyType.caption.copyWith(
-                                color: TriplyColors.inkFaint,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              entry.value.toString(),
-                              style: TriplyType.bodySm.copyWith(
-                                color: TriplyColors.navy,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: TriplySpacing.sm),
+                    child: TextField(
+                      controller: controller,
+                      style: TriplyType.bodySm.copyWith(
+                        color: TriplyColors.navy,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: label,
+                        isDense: true,
+                      ),
+                    ),
+                  );
+                }),
               ] else if (_isBarcode)
                 Text(
                   'Barcode detected successfully.',
@@ -517,9 +651,17 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
           ),
         ),
         const SizedBox(height: TriplySpacing.md),
-        TriplyPrimaryButton(
-          label: 'Scan another ticket',
-          onPressed: _scanAgain,
+        if (_ticketDetails != null) ...[
+          TriplyPrimaryButton(
+            label: 'Save trip',
+            loading: _isSaving,
+            onPressed: _isSaving ? null : _saveTrip,
+          ),
+          const SizedBox(height: TriplySpacing.sm),
+        ],
+        OutlinedButton(
+          onPressed: _isSaving ? null : _scanAgain,
+          child: const Text('Scan another ticket'),
         ),
       ],
     );

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/triply_tokens.dart';
+import 'triply_logo.dart';
 
 /// Triply logo mark and wordmark, used at the top of auth screens.
 class TriplyBrandHeader extends StatelessWidget {
@@ -15,19 +16,7 @@ class TriplyBrandHeader extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: TriplyColors.sky,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: const Icon(
-                Icons.explore_rounded,
-                size: TriplyIconSize.lg,
-                color: TriplyColors.ink,
-              ),
-            ),
+            const TriplyLogoBadge(size: 64),
             const SizedBox(height: TriplySpacing.sm),
             Text('Triply', style: Theme.of(context).textTheme.displaySmall),
           ],

@@ -7,6 +7,7 @@ import 'core/common/triply_feedback.dart';
 import 'features/scanner/ticket_scanner_screen.dart';
 import 'core/common/triply_bottom_nav.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/splash/triply_splash_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
 import 'features/trips/trip_card.dart';
@@ -43,8 +44,34 @@ class TriplyApp extends StatelessWidget {
       builder: (context, child) => TriplySystemUi(
         child: TriplyFeedbackHost(child: child ?? const SizedBox.shrink()),
       ),
-      home: const AuthGate(),
+      home: const StartupSplashGate(),
     );
+  }
+}
+
+class StartupSplashGate extends StatefulWidget {
+  const StartupSplashGate({super.key});
+
+  @override
+  State<StartupSplashGate> createState() => _StartupSplashGateState();
+}
+
+class _StartupSplashGateState extends State<StartupSplashGate> {
+  bool _showSplash = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Timer(const Duration(milliseconds: 2800), () {
+      if (mounted) {
+        setState(() => _showSplash = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _showSplash ? const TriplySplashScreen() : const AuthGate();
   }
 }
 
@@ -115,6 +142,87 @@ class AccountScreen extends StatefulWidget {
 class _AccountScreenState extends State<AccountScreen> {
   int _selectedIndex = 0;
   String _tripFilter = 'Total Trips';
+  List<Map<String, dynamic>> _trips = [];
+  bool _isLoadingTrips = true;
+  String? _tripLoadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrips();
+  }
+
+  Future<void> _loadTrips() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingTrips = true;
+        _tripLoadError = null;
+      });
+    }
+
+    try {
+      final rows = await supabase
+          .from('trips')
+          .select()
+          .order('departure', ascending: true);
+
+      final trips = (rows as List).map((row) {
+        final data = Map<String, dynamic>.from(row as Map);
+        return <String, dynamic>{
+          'from': data['origin'] ?? '',
+          'to': data['destination'] ?? '',
+          'departure': DateTime.parse(data['departure'].toString()).toLocal(),
+          'transport': data['transport'] ?? 'other',
+          'from_code': data['from_code'],
+          'to_code': data['to_code'],
+          'carrier': data['carrier'],
+          'service_number': data['service_number'],
+          'coach': data['coach'],
+          'seat': data['seat'],
+          'status': data['status'] ?? 'upcoming',
+        };
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        _trips = trips;
+        _isLoadingTrips = false;
+      });
+    } catch (error) {
+      debugPrint('Trip loading failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _tripLoadError = 'Could not load your trips. Please try again.';
+        _isLoadingTrips = false;
+      });
+    }
+  }
+
+  Widget _tripLoadState() {
+    if (_isLoadingTrips) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _tripLoadError ?? 'No trips saved yet.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _muted, fontSize: 15),
+            ),
+            if (_tripLoadError != null) ...[
+              const SizedBox(height: 12),
+              TextButton(onPressed: _loadTrips, child: const Text('Try again')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   static const Color _canvas = Color(0xFFEEF6FB);
   static const Color _navy = Color(0xFF18364D);
@@ -132,9 +240,14 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  void _showScanMessage() {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const TicketScannerScreen()));
+  void _showScanMessage() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const TicketScannerScreen()),
+    );
+
+    if (saved == true && mounted) {
+      await _loadTrips();
+    }
   }
 
   @override
@@ -199,134 +312,23 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildMyTrips() {
-    final now = DateTime.now();
-
-    final trips = <Map<String, dynamic>>[
-      {
-        'from': 'Vellore',
-        'to': 'Chennai',
-        'days': -1,
-        'hour': 8,
-        'minute': 30,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-        'status': 'ongoing',
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Bengaluru',
-        'days': 3,
-        'hour': 6,
-        'minute': 15,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Vellore',
-        'to': 'Chennai',
-        'days': 7,
-        'hour': 9,
-        'minute': 30,
-        'transport': 'Bus',
-        'icon': Icons.directions_bus_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Hyderabad',
-        'days': 12,
-        'hour': 14,
-        'minute': 20,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Bengaluru',
-        'to': 'Mumbai',
-        'days': 20,
-        'hour': 8,
-        'minute': 45,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Coimbatore',
-        'days': 34,
-        'hour': 22,
-        'minute': 10,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Vellore',
-        'to': 'Bengaluru',
-        'days': 51,
-        'hour': 7,
-        'minute': 0,
-        'transport': 'Bus',
-        'icon': Icons.directions_bus_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Delhi',
-        'days': 75,
-        'hour': 10,
-        'minute': 15,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-        'status': 'upcoming',
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Pondicherry',
-        'days': -8,
-        'hour': 11,
-        'minute': 0,
-        'transport': 'Bus',
-        'icon': Icons.directions_bus_outlined,
-        'status': 'completed',
-      },
-      {
-        'from': 'Bengaluru',
-        'to': 'Chennai',
-        'days': -25,
-        'hour': 18,
-        'minute': 30,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-        'status': 'completed',
-      },
-    ];
-
-    for (final trip in trips) {
-      trip['departure'] = DateTime(
-        now.year,
-        now.month,
-        now.day + (trip['days'] as int),
-        trip['hour'] as int,
-        trip['minute'] as int,
-      );
+    if (_isLoadingTrips || _tripLoadError != null) {
+      return _tripLoadState();
     }
 
-    final ongoingTrips = trips
+    final ongoingTrips = _trips
         .where((trip) => trip['status'] == 'ongoing')
         .toList();
 
     final upcomingTrips =
-        trips.where((trip) => trip['status'] == 'upcoming').toList()..sort(
+        _trips.where((trip) => trip['status'] == 'upcoming').toList()..sort(
           (a, b) => (a['departure'] as DateTime).compareTo(
             b['departure'] as DateTime,
           ),
         );
 
     final completedTrips =
-        trips.where((trip) => trip['status'] == 'completed').toList()..sort(
+        _trips.where((trip) => trip['status'] == 'completed').toList()..sort(
           (a, b) => (b['departure'] as DateTime).compareTo(
             a['departure'] as DateTime,
           ),
@@ -350,23 +352,6 @@ class _AccountScreenState extends State<AccountScreen> {
         const Text(
           'All your journeys in one place.',
           style: TextStyle(fontSize: 15, color: _muted),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFDDEFF8),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Text(
-            'SAMPLE DATA · PREVIEW',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: _navy,
-              letterSpacing: 0.5,
-            ),
-          ),
         ),
         const SizedBox(height: 20),
         Row(
@@ -460,92 +445,19 @@ class _AccountScreenState extends State<AccountScreen> {
         ? name!.trim()
         : 'Traveller';
 
-    final trips = <Map<String, dynamic>>[
-      {
-        'from': 'Chennai',
-        'to': 'Bengaluru',
-        'days': 3,
-        'hour': 6,
-        'minute': 15,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-      },
-      {
-        'from': 'Vellore',
-        'to': 'Chennai',
-        'days': 7,
-        'hour': 9,
-        'minute': 30,
-        'transport': 'Bus',
-        'icon': Icons.directions_bus_outlined,
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Hyderabad',
-        'days': 12,
-        'hour': 14,
-        'minute': 20,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-      },
-      {
-        'from': 'Bengaluru',
-        'to': 'Mumbai',
-        'days': 20,
-        'hour': 8,
-        'minute': 45,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Coimbatore',
-        'days': 34,
-        'hour': 22,
-        'minute': 10,
-        'transport': 'Train',
-        'icon': Icons.train_outlined,
-      },
-      {
-        'from': 'Vellore',
-        'to': 'Bengaluru',
-        'days': 51,
-        'hour': 7,
-        'minute': 0,
-        'transport': 'Bus',
-        'icon': Icons.directions_bus_outlined,
-      },
-      {
-        'from': 'Chennai',
-        'to': 'Delhi',
-        'days': 75,
-        'hour': 10,
-        'minute': 15,
-        'transport': 'Flight',
-        'icon': Icons.flight_outlined,
-      },
-    ];
-
-    for (final trip in trips) {
-      trip['departure'] = DateTime(
-        now.year,
-        now.month,
-        now.day + trip['days'] as int,
-        trip['hour'] as int,
-        trip['minute'] as int,
-      );
+    if (_isLoadingTrips || _tripLoadError != null) {
+      return _tripLoadState();
     }
 
-    trips.sort(
-      (a, b) =>
-          (a['departure'] as DateTime).compareTo(b['departure'] as DateTime),
-    );
-
-    final upcomingTrips = trips.where((trip) {
-      final departure = trip['departure'] as DateTime;
-      return departure.isAfter(now) &&
-          departure.difference(now) <= const Duration(days: 60);
-    }).toList();
+    final upcomingTrips =
+        _trips.where((trip) {
+          final departure = trip['departure'] as DateTime;
+          return trip['status'] == 'upcoming' && departure.isAfter(now);
+        }).toList()..sort(
+          (a, b) => (a['departure'] as DateTime).compareTo(
+            b['departure'] as DateTime,
+          ),
+        );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -596,23 +508,6 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
 
           const SizedBox(height: 8),
-
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDDEFF8),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text(
-              'SAMPLE DATA · PREVIEW',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: _navy,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ),
 
           const SizedBox(height: 18),
 

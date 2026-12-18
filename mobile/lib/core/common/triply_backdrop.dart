@@ -12,10 +12,16 @@ import '../theme/triply_tokens.dart';
 /// * Sits behind [child], ignores touches, and is hidden from screen readers.
 /// * When the OS "reduce motion" setting is on, nothing moves: the scene is
 ///   drawn once with the plane parked mid-sky.
+/// * [showPlane] hides the crossing plane for screens that already have a
+///   plane of their own, such as the startup splash.
 class TriplyBackdrop extends StatefulWidget {
-  const TriplyBackdrop({required this.child, super.key});
+  const TriplyBackdrop({required this.child, this.showPlane = true, super.key});
 
   final Widget child;
+
+  /// Whether the small plane crosses the sky. Clouds and the sun are always
+  /// drawn.
+  final bool showPlane;
 
   @override
   State<TriplyBackdrop> createState() => _TriplyBackdropState();
@@ -76,6 +82,7 @@ class _TriplyBackdropState extends State<TriplyBackdrop>
                         progress: _controller.value,
                         width: width,
                         topInset: topInset,
+                        showPlane: widget.showPlane,
                       ),
                     ),
                   ),
@@ -100,11 +107,13 @@ class _Sky extends StatelessWidget {
     required this.progress,
     required this.width,
     required this.topInset,
+    required this.showPlane,
   });
 
   final double progress;
   final double width;
   final double topInset;
+  final bool showPlane;
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +141,7 @@ class _Sky extends StatelessWidget {
           top: topInset + 150,
           child: const _Cloud(width: driftingCloudWidth),
         ),
-        ..._plane(),
+        if (showPlane) ..._plane(),
       ],
     );
   }

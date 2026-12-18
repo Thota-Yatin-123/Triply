@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <mask id="underPath" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120">
+      <rect x="-10" y="-10" width="120" height="120" fill="#fff"/>
+      <g transform="rotate(-20.0 50.0 53.0)"><path d="M91.0 53.0 A41.0 13.0 0 0 1 9.0 53.0" fill="none" stroke="#000" stroke-width="6.4" stroke-linecap="round"/></g>
+    </mask>
+    <mask id="underPlane" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120">
+      <rect x="-10" y="-10" width="120" height="120" fill="#fff"/>
+      <g transform="translate(83.10 49.47) rotate(-42.09) scale(0.917)">
+        <polygon points="12.00,0.00 10.20,1.50 5.00,2.00 -2.20,11.50 -5.60,11.50 -3.40,2.30 -8.40,1.90 -10.40,5.30 -13.00,5.30 -12.20,1.20 -13.40,0.00 -12.20,-1.20 -13.00,-5.30 -10.40,-5.30 -8.40,-1.90 -3.40,-2.30 -5.60,-11.50 -2.20,-11.50 5.00,-2.00 10.20,-1.50" fill="#000" stroke="#000" stroke-width="3.71" stroke-linejoin="round"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="100" height="100" fill="#DDEFF8"/>
+  <g mask="url(#underPlane)">
+    <g transform="rotate(-20.0 50.0 53.0)"><path d="M9.0 53.0 A41.0 13.0 0 0 1 91.0 53.0" fill="none" stroke="#9CC3E0" stroke-width="3.0" stroke-linecap="round"/></g>
+    <g mask="url(#underPath)" fill="#18364D">
+      <rect x="23" y="24" width="54" height="16" rx="8.0"/>
+      <path d="M42 24 H58 V74.0 A8.0 8.0 0 0 1 42 74.0 Z"/>
+    </g>
+    <g transform="rotate(-20.0 50.0 53.0)"><path d="M91.0 53.0 A41.0 13.0 0 0 1 9.0 53.0" fill="none" stroke="#9CC3E0" stroke-width="3.0" stroke-linecap="round"/></g>
+  </g>
+  <g transform="translate(83.10 49.47) rotate(-42.09) scale(0.917)">
+    <polygon points="12.00,0.00 10.20,1.50 5.00,2.00 -2.20,11.50 -5.60,11.50 -3.40,2.30 -8.40,1.90 -10.40,5.30 -13.00,5.30 -12.20,1.20 -13.40,0.00 -12.20,-1.20 -13.00,-5.30 -10.40,-5.30 -8.40,-1.90 -3.40,-2.30 -5.60,-11.50 -2.20,-11.50 5.00,-2.00 10.20,-1.50" fill="#34607F" stroke="#34607F" stroke-width="0.87" stroke-linejoin="round"/>
+  </g>
+</svg>

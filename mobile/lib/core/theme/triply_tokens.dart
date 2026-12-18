@@ -41,6 +41,15 @@ abstract final class TriplyColors {
   static const plane = Color(0xFF9CC3E0);
 }
 
+/// Triply brand identity colours: logo, launcher icon and splash screen.
+/// These match `assets/branding/` and the Android `ic_launcher_background`.
+abstract final class TriplyBrandColors {
+  static const navy = Color(0xFF0A2250); // primary brand navy
+  static const navyDeep = Color(0xFF061636); // splash gradient end
+  static const electric = Color(0xFF2D8CFF); // electric blue accent
+  static const white = Color(0xFFFFFFFF);
+}
+
 /// Colours for one kind of notification (toast or inline message).
 class TriplyNoticeColors {
   const TriplyNoticeColors({

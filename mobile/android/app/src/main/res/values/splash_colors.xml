@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Triply canvas (TriplyColors.canvas): the same pastel the Flutter splash starts on. -->
+    <color name="triply_splash_background">#EEF6FB</color>
+</resources>

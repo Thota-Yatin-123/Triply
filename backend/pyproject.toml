@@ -11,6 +11,8 @@ dependencies = [
     "psycopg[binary]",
     "pydantic-settings",
     "pyjwt[crypto]>=2.15.1",
+    "pymupdf>=2.2",
+    "pypdf>=7.4.0",
     "python-multipart",
     "sqlalchemy",
     "uvicorn[standard]",
@@ -52,7 +54,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.pytest.ini_options]
-testpaths = ["../tests"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-ra --strict-markers"
