@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     database_url: str | None = None
     supabase_url: str
     supabase_publishable_key: str
+    supabase_service_role_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
