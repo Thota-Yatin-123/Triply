@@ -33,9 +33,11 @@ class _TriplyHomeScreenState extends State<TriplyHomeScreen>
     with WidgetsBindingObserver {
   /// Grouping runs only when the trips change, not on every tick.
   List<Journey> _journeys = const [];
-  bool _isDemo = false;
+  List<bool> _journeyDemoFlags = const [];
+  List<JourneySelection> _selections = const [];
+  List<bool> _selectionDemoFlags = const [];
+  int _activeSelectionIndex = 0;
   DateTime _now = DateTime.now();
-  JourneySelection? _selection;
 
   /// One timer, aimed at the next moment anything on screen can change: the
   /// next scheduled departure or the next hour (for the greeting). The
@@ -76,24 +78,53 @@ class _TriplyHomeScreenState extends State<TriplyHomeScreen>
 
   void _rebuildPlan() {
     _now = DateTime.now();
-    _isDemo =
-        widget.demoMode &&
-        widget.trips.isEmpty &&
-        widget.loadError == null &&
-        !widget.isLoading;
 
-    final legs = _isDemo
-        ? JourneyPlanner.demoLegs(_now)
-        : widget.trips.map(JourneyLeg.tryFromMap).whereType<JourneyLeg>();
-    _journeys = JourneyPlanner.group(legs);
-    _selection = JourneyPlanner.select(_journeys, _now);
+    final realLegs = widget.trips
+        .map(JourneyLeg.tryFromMap)
+        .whereType<JourneyLeg>();
+    final realJourneys = JourneyPlanner.group(realLegs);
+
+    final showDemo =
+        widget.demoMode && widget.loadError == null && !widget.isLoading;
+    final demoJourneys = showDemo
+        ? JourneyPlanner.group(JourneyPlanner.demoLegs(_now))
+        : <Journey>[];
+
+    _journeys = [...realJourneys, ...demoJourneys];
+    _journeyDemoFlags = [
+      ...List<bool>.filled(realJourneys.length, false),
+      ...List<bool>.filled(demoJourneys.length, true),
+    ];
+
+    _activeSelectionIndex = 0;
+    _refreshSelections();
+  }
+
+  void _refreshSelections() {
+    final selections = <JourneySelection>[];
+    final demoFlags = <bool>[];
+
+    for (var i = 0; i < _journeys.length; i++) {
+      final selection = JourneyPlanner.select([_journeys[i]], _now);
+      if (selection != null) {
+        selections.add(selection);
+        demoFlags.add(_journeyDemoFlags[i]);
+      }
+    }
+
+    _selections = selections;
+    _selectionDemoFlags = demoFlags;
+
+    if (_activeSelectionIndex >= _selections.length) {
+      _activeSelectionIndex = _selections.isEmpty ? 0 : _selections.length - 1;
+    }
   }
 
   void _refresh() {
     if (!mounted) return;
     setState(() {
       _now = DateTime.now();
-      _selection = JourneyPlanner.select(_journeys, _now);
+      _refreshSelections();
     });
     _scheduleRefresh();
   }
@@ -126,7 +157,7 @@ class _TriplyHomeScreenState extends State<TriplyHomeScreen>
   Widget build(BuildContext context) {
     final parts = widget.name?.trim().split(RegExp(r'\s+')) ?? [];
     final lastName = parts.isEmpty ? '' : parts.last;
-    final selection = _selection;
+    final hasSelections = _selections.isNotEmpty;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -140,8 +171,14 @@ class _TriplyHomeScreenState extends State<TriplyHomeScreen>
           _loadingState()
         else if (widget.loadError != null)
           _errorState(widget.loadError!)
-        else if (selection != null)
-          JourneyCarousel(selection: selection, now: _now, isDemo: _isDemo)
+        else if (hasSelections)
+          JourneyCarousel(
+            selection: _selections[_activeSelectionIndex],
+            selections: _selections,
+            journeyDemoFlags: _selectionDemoFlags,
+            now: _now,
+            isDemo: _selectionDemoFlags[_activeSelectionIndex],
+          )
         else
           _emptyState(),
       ],

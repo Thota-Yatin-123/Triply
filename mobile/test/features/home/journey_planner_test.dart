@@ -410,12 +410,19 @@ void main() {
       expect(JourneyPlanner.nextBoundary(const [], _now), isNull);
     });
 
-    test('demo journey is one three-leg journey starting in the future', () {
+    test('demo journey contains completed, ongoing and upcoming legs', () {
       final journeys = JourneyPlanner.group(JourneyPlanner.demoLegs(_now));
       expect(journeys, hasLength(1));
       expect(journeys.single.legs, hasLength(3));
-      expect(journeys.single.first.departure.isAfter(_now), isTrue);
-      expect(JourneyPlanner.select(journeys, _now), isNotNull);
+
+      final selection = JourneyPlanner.select(journeys, _now)!;
+      expect(selection.phases, [
+        LegPhase.completed,
+        LegPhase.ongoing,
+        LegPhase.upcoming,
+      ]);
+      expect(selection.activeIndex, 1);
+      expect(selection.countdownIndex, 2);
     });
   });
 

@@ -488,34 +488,33 @@ abstract final class JourneyPlanner {
 
   /// Sample legs for demo mode. Clearly sample data: two days from [now].
   static List<JourneyLeg> demoLegs(DateTime now) {
-    DateTime at(int hour, [int minute = 0]) =>
-        DateTime(now.year, now.month, now.day + 2, hour, minute);
     return [
       JourneyLeg(
-        from: LegPlace(name: 'Katpadi Junction', code: 'KPD'),
-        to: LegPlace(name: 'Chennai Central', code: 'MAS'),
-        departure: at(6),
+        from: LegPlace(name: 'Chennai Central', code: 'MAS'),
+        to: LegPlace(name: 'Bengaluru City', code: 'SBC'),
+        departure: now.subtract(const Duration(hours: 4)),
         transport: LegTransport.train,
-        status: LegStatus.upcoming,
+        status: LegStatus.completed,
         carrier: 'Indian Railways',
-        serviceNumber: '20607',
+        serviceNumber: '12657',
       ),
       JourneyLeg(
-        from: LegPlace(name: 'Chennai', code: 'MAA'),
+        from: LegPlace(name: 'Bengaluru', code: 'BLR'),
         to: LegPlace(name: 'Mumbai', code: 'BOM'),
-        departure: at(11),
+        departure: now.subtract(const Duration(hours: 2)),
         transport: LegTransport.flight,
-        status: LegStatus.upcoming,
+        status: LegStatus.ongoing,
         carrier: 'IndiGo',
         serviceNumber: '6E 512',
       ),
       JourneyLeg(
-        from: LegPlace(name: 'Mumbai'),
-        to: LegPlace(name: 'Pune'),
-        departure: at(15, 30),
+        from: LegPlace(name: 'Mumbai', code: 'BOM'),
+        to: LegPlace(name: 'Pune', code: 'PNQ'),
+        departure: now.add(const Duration(hours: 3)),
         transport: LegTransport.bus,
         status: LegStatus.upcoming,
         carrier: 'Intercity AC Bus',
+        serviceNumber: 'DEMO-301',
       ),
     ];
   }

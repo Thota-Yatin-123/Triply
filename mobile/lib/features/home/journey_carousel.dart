@@ -12,7 +12,6 @@ const double _kCardHeight = 176;
 
 /// Chrome (header, progress bar, footer, padding) around the leg list in the
 /// expanded itinerary, and the height of one leg row. Both at normal text size.
-const double _kExpandedChrome = 118;
 const double _kLegRowHeight = 56;
 
 const double _kCardRadius = 24;
@@ -25,11 +24,15 @@ class JourneyCarousel extends StatefulWidget {
   const JourneyCarousel({
     required this.selection,
     required this.now,
+    this.selections = const [],
+    this.journeyDemoFlags = const [],
     this.isDemo = false,
     super.key,
   });
 
   final JourneySelection selection;
+  final List<JourneySelection> selections;
+  final List<bool> journeyDemoFlags;
 
   /// Used for relative day labels ("Today", "Tomorrow"). The per-second
   /// countdown does not depend on it.
@@ -45,12 +48,14 @@ class _JourneyCarouselState extends State<JourneyCarousel> {
   final PageController _controller = PageController(viewportFraction: 0.92);
   int _page = 0;
   bool _expanded = false;
+  int _journeyIndex = 0;
 
   @override
   void didUpdateWidget(JourneyCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.selection.journey, widget.selection.journey)) {
       _expanded = false;
+      _journeyIndex = 0;
     }
   }
 
@@ -78,30 +83,34 @@ class _JourneyCarouselState extends State<JourneyCarousel> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final selection = widget.selection;
+    final allSelections = widget.selections.isEmpty
+        ? [widget.selection]
+        : widget.selections;
+    final index = _journeyIndex.clamp(0, allSelections.length - 1);
+    final selection = allSelections[index];
+    final demoFlags = widget.journeyDemoFlags;
+    final currentIsDemo = index < demoFlags.length
+        ? demoFlags[index]
+        : widget.isDemo;
+    final nextIndex = (index + 1) % allSelections.length;
+    final nextIsDemo = nextIndex < demoFlags.length
+        ? demoFlags[nextIndex]
+        : false;
+    final switchLabel = nextIsDemo ? 'Demo journey' : 'Your trip';
+
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.2);
-    // Text is roughly three quarters of the card, so grow with it.
     final heightScale = 1 + (scale - 1) * 0.75;
     final collapsed = _kCardHeight * heightScale;
     final rowHeight = _kLegRowHeight * heightScale;
-
     final showExpanded =
         _expanded && _page == 1 && selection.journey.isMultiLeg;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final maxExpanded = (screenHeight * 0.5).clamp(collapsed, 440.0).toDouble();
-    final wanted =
-        (_kExpandedChrome * heightScale) +
-        selection.journey.legs.length * rowHeight;
-    final height = showExpanded
-        ? wanted.clamp(collapsed, maxExpanded).toDouble()
-        : collapsed;
 
     return Column(
       children: [
         AnimatedContainer(
           duration: TriplyMotion.of(context, TriplyMotion.quick),
           curve: TriplyMotion.curve,
-          height: height,
+          height: collapsed,
           child: PageView(
             controller: _controller,
             padEnds: false,
@@ -130,14 +139,20 @@ class _JourneyCarouselState extends State<JourneyCarousel> {
                   now: widget.now,
                   expanded: showExpanded,
                   rowHeight: rowHeight,
+                  showSwitch: allSelections.length > 1,
+                  switchLabel: switchLabel,
                   onToggle: () => setState(() => _expanded = !_expanded),
+                  onSwitchJourney: () => setState(() {
+                    _journeyIndex = nextIndex;
+                    _expanded = false;
+                  }),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 8),
-        _IndicatorRow(page: _page, isDemo: widget.isDemo, onSelect: _goToPage),
+        _IndicatorRow(page: _page, isDemo: currentIsDemo, onSelect: _goToPage),
       ],
     );
   }
@@ -696,6 +711,9 @@ class _OverviewCard extends StatelessWidget {
     required this.expanded,
     required this.rowHeight,
     required this.onToggle,
+    required this.showSwitch,
+    required this.switchLabel,
+    required this.onSwitchJourney,
   });
 
   final JourneySelection selection;
@@ -703,6 +721,9 @@ class _OverviewCard extends StatelessWidget {
   final bool expanded;
   final double rowHeight;
   final VoidCallback onToggle;
+  final bool showSwitch;
+  final String switchLabel;
+  final VoidCallback onSwitchJourney;
 
   @override
   Widget build(BuildContext context) {
@@ -806,37 +827,81 @@ class _OverviewCard extends StatelessWidget {
                     ),
                   ),
           ),
-          if (multi)
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: onToggle,
-                child: SizedBox(
-                  height: 36,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          expanded
-                              ? 'Hide itinerary'
-                              : 'View all ${legs.length} legs',
-                          style: TriplyType.bodySm.copyWith(
-                            color: TriplyColors.skyDeep,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
+          if (multi || showSwitch)
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  if (multi)
+                    Expanded(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onToggle,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  expanded
+                                      ? 'Journey overview'
+                                      : 'View all ${legs.length} legs',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TriplyType.bodySm.copyWith(
+                                    color: TriplyColors.skyDeep,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                expanded
+                                    ? Icons.arrow_back_rounded
+                                    : Icons.arrow_forward_rounded,
+                                size: 19,
+                                color: TriplyColors.skyDeep,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      Icon(
-                        expanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: TriplyColors.skyDeep,
+                    ),
+                  if (multi && showSwitch) const SizedBox(width: 12),
+                  if (showSwitch)
+                    Expanded(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onSwitchJourney,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  switchLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TriplyType.bodySm.copyWith(
+                                    color: TriplyColors.inkMuted,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              const Icon(
+                                Icons.swap_horiz_rounded,
+                                size: 18,
+                                color: TriplyColors.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               ),
             )
           else
