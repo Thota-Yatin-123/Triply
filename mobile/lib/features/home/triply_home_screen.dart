@@ -13,6 +13,7 @@ class TriplyHomeScreen extends StatefulWidget {
     this.isLoading = false,
     this.loadError,
     this.demoMode = true,
+    this.onOpenCalendar,
     super.key,
   });
 
@@ -24,6 +25,7 @@ class TriplyHomeScreen extends StatefulWidget {
   /// When there are no saved trips, show a clearly labelled sample journey
   /// instead of the empty state.
   final bool demoMode;
+  final VoidCallback? onOpenCalendar;
 
   @override
   State<TriplyHomeScreen> createState() => _TriplyHomeScreenState();
@@ -181,7 +183,71 @@ class _TriplyHomeScreenState extends State<TriplyHomeScreen>
           )
         else
           _emptyState(),
+        const SizedBox(height: 22),
+        _quickActions(),
       ],
+    );
+  }
+
+  Widget _quickActions() {
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: 12,
+      mainAxisSpacing: 12,
+      childAspectRatio: 1.65,
+      children: [
+        _quickActionTile(
+          icon: Icons.calendar_month_rounded,
+          label: 'Calendar',
+          onTap: widget.onOpenCalendar,
+        ),
+        _quickActionTile(),
+        _quickActionTile(),
+        _quickActionTile(),
+      ],
+    );
+  }
+
+  Widget _quickActionTile({
+    IconData? icon,
+    String? label,
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: TriplyColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: TriplyColors.divider),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: label == null
+              ? const SizedBox.expand()
+              : Row(
+                  children: [
+                    Icon(icon, color: TriplyColors.skyDeep, size: 25),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TriplyType.title.copyWith(fontSize: 15),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 13,
+                      color: TriplyColors.inkMuted,
+                    ),
+                  ],
+                ),
+        ),
+      ),
     );
   }
 

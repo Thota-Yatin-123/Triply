@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'features/profile/profile_screen.dart';
 import 'features/home/triply_home_screen.dart';
+import 'features/calendar/triply_calendar_screen.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -429,6 +430,13 @@ class _AccountScreenState extends State<AccountScreen> {
       trips: _trips,
       isLoading: _isLoadingTrips,
       loadError: _tripLoadError,
+      onOpenCalendar: () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TriplyCalendarScreen(trips: _trips),
+          ),
+        );
+      },
     );
   }
 

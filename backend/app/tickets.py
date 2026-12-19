@@ -1,4 +1,6 @@
 import logging
+import re
+import subprocess
 from typing import Annotated, Any
 
 import pymupdf
@@ -51,7 +53,7 @@ async def _read_upload(file: UploadFile) -> bytes:
 
 
 def _image_to_pdf(content: bytes, kind: str) -> bytes:
-    """Wrap a PNG/JPEG in a one-page PDF so it shares the OCR path."""
+    """Wrap an image in a PDF sized for the 200 DPI OCR pipeline."""
     try:
         image = pymupdf.open(stream=content, filetype=kind)
     except Exception as exc:
@@ -63,14 +65,30 @@ def _image_to_pdf(content: bytes, kind: str) -> bytes:
     try:
         if image.page_count < 1:
             raise HTTPException(status_code=422, detail="Could not read this image")
+
         rect = image[0].rect
-        # Image pages are measured in pixels at 72 dpi.
-        if rect.width * rect.height > MAX_IMAGE_PIXELS:
+        width, height = rect.width, rect.height
+
+        if width <= 0 or height <= 0:
+            raise HTTPException(status_code=422, detail="Invalid image dimensions")
+
+        if width * height > MAX_IMAGE_PIXELS:
             raise HTTPException(
                 status_code=413,
                 detail="The image resolution is too large",
             )
-        return bytes(image.convert_to_pdf())
+
+        pdf = pymupdf.open()
+        try:
+            page = pdf.new_page(
+                width=width * 72 / 200,
+                height=height * 72 / 200,
+            )
+            page.insert_image(page.rect, stream=content)
+            return pdf.tobytes()
+        finally:
+            pdf.close()
+
     except HTTPException:
         raise
     except Exception as exc:
@@ -80,6 +98,41 @@ def _image_to_pdf(content: bytes, kind: str) -> bytes:
         ) from exc
     finally:
         image.close()
+
+
+def _correct_page_orientation(page: pymupdf.Page) -> None:
+    """Rotate a scanned page when Tesseract confidently detects its orientation."""
+    try:
+        pixmap = page.get_pixmap(dpi=150, alpha=False)
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "-l", "osd", "--psm", "0"],
+            input=pixmap.tobytes("png"),
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+
+        if result.returncode != 0:
+            return
+
+        output = result.stdout.decode("utf-8", errors="replace")
+        rotation = re.search(r"Rotate:\s*(0|90|180|270)", output)
+        confidence = re.search(
+            r"Orientation confidence:\s*([0-9.]+)",
+            output,
+        )
+
+        if not rotation or not confidence:
+            return
+
+        degrees = int(rotation.group(1))
+        score = float(confidence.group(1))
+
+        if degrees and score >= 5:
+            page.set_rotation((page.rotation + degrees) % 360)
+
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return
 
 
 def _extract_pdf_bytes(content: bytes) -> dict[str, Any]:
@@ -121,6 +174,7 @@ def _extract_pdf_bytes(content: bytes) -> dict[str, Any]:
                     )
 
                 try:
+                    _correct_page_orientation(page)
                     text_page = page.get_textpage_ocr(
                         language="eng",
                         dpi=200,

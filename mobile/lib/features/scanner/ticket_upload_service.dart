@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../../core/config/triply_config.dart';
+
 import 'ticket_response.dart';
 
 /// Address of the Triply backend.
@@ -13,10 +15,7 @@ import 'ticket_response.dart';
 /// Override per build with
 /// `flutter run --dart-define=TRIPLY_API_URL=http://<computer-ip>:8001`.
 /// The default is the address the app used before this was configurable.
-const String kTriplyApiBaseUrl = String.fromEnvironment(
-  'TRIPLY_API_URL',
-  defaultValue: 'http://172.16.199.116:8001',
-);
+const String kTriplyApiBaseUrl = TriplyConfig.apiBaseUrl;
 
 /// Longest the upload plus the server's reading (including OCR) may take.
 const Duration _kTotalTimeout = Duration(seconds: 120);
