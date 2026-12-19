@@ -1,446 +1,281 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/theme/triply_tokens.dart';
+import 'profile_account_api.dart';
+import 'profile_helpers.dart';
+import 'profile_identity.dart';
+import 'travel_stats.dart';
+import 'widgets/about_section.dart';
+import 'widgets/account_actions_section.dart';
+import 'widgets/personal_details_section.dart';
+import 'widgets/profile_common.dart';
+import 'widgets/profile_header.dart';
+import 'widgets/security_section.dart';
+import 'widgets/travel_stats_section.dart';
+
+/// Profile tab. Shows the signed-in user's identity, travel stats (computed
+/// from the trips already loaded by the parent), editable personal details,
+/// security, About, and account actions.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
     required this.name,
     required this.email,
-    required this.tripCount,
+    required this.trips,
+    this.isLoadingTrips = false,
+    this.tripLoadError,
+    this.onRetryTrips,
+    this.passwordResetRedirectUrl,
   });
 
+  /// Display-name fallback supplied by the parent.
   final String? name;
   final String email;
-  final int tripCount;
+
+  /// The user's loaded trips (each has a `transport` key).
+  final List<Map<String, dynamic>> trips;
+  final bool isLoadingTrips;
+  final String? tripLoadError;
+  final VoidCallback? onRetryTrips;
+
+  /// Deep link the password-reset email should return to.
+  final String? passwordResetRedirectUrl;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final _supabase = Supabase.instance.client;
-  bool _saving = false;
+  final SupabaseClient _supabase = Supabase.instance.client;
+  bool _deleting = false;
 
-  Map<String, dynamic> get _metadata {
-    return Map<String, dynamic>.from(
-      _supabase.auth.currentUser?.userMetadata ?? {},
-    );
-  }
+  String get _email => _supabase.auth.currentUser?.email ?? widget.email;
 
-  String _value(String key) => (_metadata[key] ?? '').toString();
+  // ---- Personal details (Supabase user metadata) --------------------------
 
-  String get _fullName {
-    final first = _value('first_name').trim();
-    final last = _value('last_name').trim();
-    final combined = '$first $last'.trim();
-
-    if (combined.isNotEmpty) return combined;
-    if (widget.name?.trim().isNotEmpty == true) return widget.name!.trim();
-    return 'Triply User';
-  }
-
-  Future<void> _saveMetadata(Map<String, dynamic> updates) async {
-    setState(() => _saving = true);
-
+  Future<String?> _saveDetails(String first, String last, String phone) async {
     try {
-      final metadata = _metadata..addAll(updates);
+      final metadata =
+          Map<String, dynamic>.from(
+            _supabase.auth.currentUser?.userMetadata ?? {},
+          )..addAll({
+            'first_name': first,
+            'last_name': last,
+            'full_name': '$first $last'.trim(),
+            'phone': phone,
+          });
       await _supabase.auth.updateUser(UserAttributes(data: metadata));
-
-      if (!mounted) return;
-      setState(() {});
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Profile updated')));
+      if (mounted) setState(() {});
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not save changes: $error')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _editPersonalDetails() async {
-    final firstController = TextEditingController(text: _value('first_name'));
-    final lastController = TextEditingController(text: _value('last_name'));
-    final phoneController = TextEditingController(text: _value('phone'));
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Personal details'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: firstController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'First name'),
-              ),
-              TextField(
-                controller: lastController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Last name'),
-              ),
-              TextField(
-                controller: phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone number'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    if (result == true) {
-      await _saveMetadata({
-        'first_name': firstController.text.trim(),
-        'last_name': lastController.text.trim(),
-        'full_name':
-            '${firstController.text.trim()} ${lastController.text.trim()}'
-                .trim(),
-        'phone': phoneController.text.trim(),
-      });
-    }
-
-    firstController.dispose();
-    lastController.dispose();
-    phoneController.dispose();
-  }
-
-  Future<void> _resetPassword() async {
-    try {
-      await _supabase.auth.resetPasswordForEmail(widget.email);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password reset email sent')),
+      debugPrint('Profile save failed: $error');
+      return profileErrorMessage(
+        error,
+        fallback: 'Could not save your details. Please try again.',
       );
+    }
+  }
+
+  // ---- Security -----------------------------------------------------------
+
+  Future<String?> _sendResetLink() async {
+    try {
+      await _supabase.auth.resetPasswordForEmail(
+        _email,
+        redirectTo: widget.passwordResetRedirectUrl,
+      );
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not send reset email: $error')),
+      debugPrint('Reset email failed: $error');
+      return profileErrorMessage(
+        error,
+        fallback: 'Could not send the reset email. Please try again.',
       );
     }
   }
 
-  Future<void> _deleteAccount() async {
-    debugPrint('TRIPLY DELETE: confirmation requested');
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete account?'),
-        content: const Text(
-          'This permanently deletes your Triply account and saved trips. '
-          'This action cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete permanently'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final session = _supabase.auth.currentSession;
-    if (session == null) {
-      debugPrint('TRIPLY DELETE: no active session');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No active session. Please sign in again.'),
-        ),
-      );
-      return;
-    }
-
-    setState(() => _saving = true);
-    debugPrint('TRIPLY DELETE: testing Flutter connection');
-
+  Future<String?> _changePassword(String newPassword) async {
     try {
-      final probe = await http
-          .get(Uri.parse('http://127.0.0.1:8001/docs'))
-          .timeout(const Duration(seconds: 10));
-
-      debugPrint('TRIPLY NETWORK TEST: HTTP ${probe.statusCode}');
-
-      if (probe.statusCode != 200) {
-        throw Exception('Backend connectivity test failed.');
-      }
-
-      debugPrint('TRIPLY DELETE: sending request');
-      final response = await http
-          .delete(
-            Uri.parse('http://127.0.0.1:8001/account/me'),
-            headers: {'Authorization': 'Bearer ${session.accessToken}'},
-          )
-          .timeout(const Duration(seconds: 20));
-
-      debugPrint('TRIPLY DELETE: HTTP ${response.statusCode}');
-      debugPrint('TRIPLY DELETE: response ${response.body}');
-
-      if (response.statusCode != 200) {
-        throw Exception(
-          'Server returned ${response.statusCode}: ${response.body}',
-        );
-      }
-
-      debugPrint('TRIPLY DELETE: server confirmed deletion');
-
-      await _supabase.auth.signOut(scope: SignOutScope.local);
-      debugPrint('TRIPLY DELETE: local sign-out complete');
-    } catch (error, stackTrace) {
-      debugPrint('TRIPLY DELETE ERROR: $error');
-      debugPrintStack(stackTrace: stackTrace);
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not delete account: $error'),
-          duration: const Duration(seconds: 8),
-        ),
+      await _supabase.auth.updateUser(UserAttributes(password: newPassword));
+      return null;
+    } catch (error) {
+      debugPrint('Password change failed: $error');
+      return profileErrorMessage(
+        error,
+        fallback: 'Could not update your password. Please try again.',
       );
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _signOut() async {
+  // ---- Account actions ----------------------------------------------------
+
+  Future<String?> _signOut() async {
     try {
       await _supabase.auth.signOut();
+      return null;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not sign out: $error')));
+      debugPrint('Sign out failed: $error');
+      return profileErrorMessage(
+        error,
+        fallback: 'Could not sign out. Please try again.',
+      );
     }
   }
 
-  Widget _section(String title, List<Widget> children) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 10, top: 22),
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF263653),
-            ),
-          ),
-        ),
-        Card(
-          margin: EdgeInsets.zero,
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFFE8ECF2)),
-          ),
-          child: Column(children: children),
-        ),
-      ],
-    );
+  Future<String?> _deleteAccount() async {
+    final current = _supabase.auth.currentSession;
+    if (current == null) return 'No active session. Please sign in again.';
+
+    setState(() => _deleting = true);
+
+    try {
+      var session = current;
+      if (session.isExpired) {
+        try {
+          final refreshed = await _supabase.auth.refreshSession();
+          session = refreshed.session ?? session;
+        } catch (error) {
+          debugPrint('TRIPLY DELETE: session refresh failed: $error');
+        }
+      }
+      await ProfileAccountApi.deleteAccount(accessToken: session.accessToken);
+    } catch (error) {
+      debugPrint('TRIPLY DELETE ERROR: $error');
+      if (mounted) setState(() => _deleting = false);
+      return error is AccountDeletionException
+          ? error.message
+          : 'Could not delete your account. Please try again.';
+    }
+
+    // The server confirmed deletion: end the local session.
+    String? result;
+    try {
+      await _supabase.auth.signOut(scope: SignOutScope.local);
+    } catch (error) {
+      debugPrint('TRIPLY DELETE: local sign-out failed: $error');
+      result = 'Your account was deleted, but we could not sign you out on this device. Please close and reopen Triply.';
+    }
+    if (mounted) setState(() => _deleting = false);
+    return result;
   }
 
-  Widget _item({
-    required IconData icon,
-    required String title,
-    String? value,
-    VoidCallback? onTap,
-    bool showArrow = true,
-  }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-      leading: Icon(icon, color: const Color(0xFF526783)),
-      title: Text(
-        title,
-        style: const TextStyle(
-          color: Color(0xFF263653),
-          fontWeight: FontWeight.w600,
-          fontSize: 14,
-        ),
-      ),
-      subtitle: value == null || value.isEmpty
-          ? null
-          : Text(value, style: const TextStyle(color: Color(0xFF77849A))),
-      trailing: showArrow
-          ? const Icon(Icons.chevron_right, color: Color(0xFF9AA5B5))
-          : null,
-      onTap: onTap,
-    );
-  }
+  // ---- Build --------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    final provider =
-        (_supabase.auth.currentUser?.appMetadata['provider'] ?? 'email')
-            .toString();
+    final identity = ProfileIdentity.fromUser(
+      _supabase.auth.currentUser,
+      fallbackName: widget.name,
+      fallbackEmail: widget.email,
+    );
+    final stats = TravelStats.fromTrips(widget.trips);
 
-    return Stack(
-      children: [
-        ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+    final sections = <Widget>[
+      ProfileHeader(identity: identity),
+      TravelStatsSection(
+        stats: stats,
+        isLoading: widget.isLoadingTrips,
+        errorMessage: widget.tripLoadError,
+        onRetry: widget.onRetryTrips,
+      ),
+      PersonalDetailsSection(identity: identity, onSave: _saveDetails),
+      SecuritySection(
+        identity: identity,
+        onSendResetLink: _sendResetLink,
+        onChangePassword: _changePassword,
+      ),
+      const AboutSection(),
+      AccountActionsSection(
+        isDeleting: _deleting,
+        onSignOut: _signOut,
+        onDeleteAccount: _deleteAccount,
+      ),
+    ];
+
+    return PopScope(
+      canPop: !_deleting,
+      child: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            const SizedBox(height: 8),
-            Center(
-              child: CircleAvatar(
-                radius: 42,
-                backgroundColor: const Color(0xFFDCEBFA),
-                child: Text(
-                  _fullName == 'Triply User'
-                      ? 'T'
-                      : _fullName.trim().substring(0, 1).toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF263653),
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth:
+                      TriplySpacing.maxContentWidth +
+                      2 * TriplySpacing.pageGutter,
+                ),
+                child: ListView.separated(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(
+                    TriplySpacing.pageGutter,
+                    TriplySpacing.sm,
+                    TriplySpacing.pageGutter,
+                    TriplySpacing.xl + TriplySpacing.md,
                   ),
+                  itemCount: sections.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: TriplySpacing.md),
+                  itemBuilder: (context, index) =>
+                      ProfileReveal(index: index, child: sections[index]),
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-            Text(
-              _fullName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF263653),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              widget.email,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF77849A)),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              '${provider == 'google' ? 'Google' : 'Email'} account',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF8B96A7)),
-            ),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: _statCard(
-                    value: widget.tripCount.toString(),
-                    label: 'Total trips',
-                  ),
-                ),
-              ],
-            ),
-            _section('Personal information', [
-              _item(
-                icon: Icons.person_outline,
-                title: 'Personal details',
-                value: 'Name and phone number',
-                onTap: _editPersonalDetails,
-              ),
-              const Divider(height: 1, indent: 56),
-              _item(
-                icon: Icons.email_outlined,
-                title: 'Email address',
-                value: widget.email,
-                showArrow: false,
-              ),
-            ]),
-            _section('Account and security', [
-              _item(
-                icon: Icons.lock_outline,
-                title: 'Reset password',
-                value: 'Send a reset link to your email',
-                onTap: _resetPassword,
-              ),
-              const Divider(height: 1, indent: 56),
-              _item(
-                icon: Icons.delete_forever_outlined,
-                title: 'Delete account',
-                value: 'Permanently delete your account and trips',
-                onTap: _deleteAccount,
-              ),
-              const Divider(height: 1, indent: 56),
-              _item(
-                icon: Icons.logout,
-                title: 'Sign out',
-                onTap: _signOut,
-                showArrow: false,
-              ),
-            ]),
-            const SizedBox(height: 24),
-            const Center(
-              child: Text(
-                'Triply',
-                style: TextStyle(
-                  color: Color(0xFF9AA5B5),
-                  fontWeight: FontWeight.w600,
-                ),
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: TriplyMotion.of(context, TriplyMotion.quick),
+                child: _deleting
+                    ? const _DeletingOverlay(key: ValueKey('deleting'))
+                    : const SizedBox.shrink(key: ValueKey('idle')),
               ),
             ),
           ],
         ),
-        if (_saving)
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: LinearProgressIndicator(minHeight: 2),
-          ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _statCard({required String value, required String label}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8ECF2)),
-      ),
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF263653),
+/// Blocks the screen while the account is being deleted.
+class _DeletingOverlay extends StatelessWidget {
+  const _DeletingOverlay({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        ModalBarrier(
+          dismissible: false,
+          color: TriplyColors.ink.withValues(alpha: 0.4),
+        ),
+        Center(
+          child: Semantics(
+            liveRegion: true,
+            container: true,
+            label: 'Deleting your account. Please wait.',
+            child: ProfileCard(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: CircularProgressIndicator(strokeWidth: 3.2),
+                  ),
+                  const SizedBox(height: TriplySpacing.md),
+                  Text('Deleting your account…', style: TriplyType.title),
+                  const SizedBox(height: TriplySpacing.xxs),
+                  Text('Please keep the app open.', style: TriplyType.caption),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF77849A)),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

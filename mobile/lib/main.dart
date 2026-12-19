@@ -15,7 +15,6 @@ import 'features/splash/triply_splash_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
 import 'features/trips/trip_card.dart';
-import 'features/trips/edit_trip_screen.dart';
 
 const supabaseUrl = 'https://qntzntrumqprtyljfair.supabase.co';
 const supabasePublishableKey = 'sb_publishable_7n3MqBzs0xRGHGSXDjR5eQ_hnsTZMwz';
@@ -174,11 +173,16 @@ class _AccountScreenState extends State<AccountScreen> {
       final trips = (rows as List).map((row) {
         final data = Map<String, dynamic>.from(row as Map);
         return <String, dynamic>{
-          ...data,
           'from': data['origin'] ?? '',
           'to': data['destination'] ?? '',
           'departure': DateTime.parse(data['departure'].toString()).toLocal(),
           'transport': data['transport'] ?? 'other',
+          'from_code': data['from_code'],
+          'to_code': data['to_code'],
+          'carrier': data['carrier'],
+          'service_number': data['service_number'],
+          'coach': data['coach'],
+          'seat': data['seat'],
           'status': data['status'] ?? 'upcoming',
         };
       }).toList();
@@ -227,16 +231,6 @@ class _AccountScreenState extends State<AccountScreen> {
   static const Color _canvas = Color(0xFFEEF6FB);
   static const Color _navy = Color(0xFF18364D);
   static const Color _muted = Color(0xFF8297A5);
-
-  Future<void> _editTrip(Map<String, dynamic> trip) async {
-    final updated = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => EditTripScreen(trip: trip)));
-
-    if (updated == true && mounted) {
-      await _loadTrips();
-    }
-  }
 
   void _showScanMessage() async {
     final saved = await Navigator.of(context).push<bool>(
@@ -292,12 +286,7 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
       body: _selectedIndex == 0
-          ? TriplyHomeScreen(
-              name: greetingName,
-              trips: _trips,
-              isLoading: _isLoadingTrips,
-              loadError: _tripLoadError,
-            )
+          ? _buildHome(greetingName)
           : _selectedIndex == 1
           ? _buildMyTrips()
           : _buildProfile(
@@ -434,6 +423,22 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
+  Widget _buildHome(String? name) {
+    return TriplyHomeScreen(
+      name: name,
+      trips: _trips,
+      isLoading: _isLoadingTrips,
+      loadError: _tripLoadError,
+    );
+  }
+
+  Widget _buildHomeTripCard(
+    Map<String, dynamic> trip, {
+    bool featured = false,
+  }) {
+    return TripCard(trip: TripCardData.fromMap(trip), featured: featured);
+  }
+
   Widget _summaryCard({
     required IconData icon,
     required String value,
@@ -478,14 +483,18 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildTripCard(Map<String, dynamic> trip, {bool featured = false}) {
-    return TripCard(
-      trip: TripCardData.fromMap(trip),
-      featured: featured,
-      onEdit: () => _editTrip(trip),
-    );
+    return _buildHomeTripCard(trip, featured: featured);
   }
 
   Widget _buildProfile(String? name, String email) {
-    return ProfileScreen(name: name, email: email, tripCount: _trips.length);
+    return ProfileScreen(
+      name: name,
+      email: email,
+      trips: _trips,
+      isLoadingTrips: _isLoadingTrips,
+      tripLoadError: _tripLoadError,
+      onRetryTrips: _loadTrips,
+      passwordResetRedirectUrl: authRedirectUrl,
+    );
   }
 }
