@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'features/profile/profile_screen.dart';
+import 'features/groups/groups_screen.dart';
 import 'features/home/triply_home_screen.dart';
 import 'features/calendar/triply_calendar_screen.dart';
 
@@ -277,6 +278,8 @@ class _AccountScreenState extends State<AccountScreen> {
           _selectedIndex == 0
               ? 'Triply'
               : _selectedIndex == 1
+              ? 'Groups'
+              : _selectedIndex == 2
               ? 'My Trips'
               : 'Profile',
           style: const TextStyle(
@@ -289,6 +292,8 @@ class _AccountScreenState extends State<AccountScreen> {
       body: _selectedIndex == 0
           ? _buildHome(greetingName)
           : _selectedIndex == 1
+          ? const GroupsScreen()
+          : _selectedIndex == 2
           ? _buildMyTrips()
           : _buildProfile(
               profileName.isNotEmpty

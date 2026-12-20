@@ -4,9 +4,8 @@ import '../theme/triply_tokens.dart';
 
 /// Floating bottom navigation for the signed-in shell.
 ///
-/// Three tabs (Home, My Trips, Profile) live in a floating white bar; the
-/// Scan action sits in the middle, raised above it. Tab indices are the
-/// same ones the shell already uses: 0 = Home, 1 = My Trips, 2 = Profile.
+/// Four tabs (Home, Groups, My Trips, Profile) surround the raised Scan action.
+/// Indices: 0 = Home, 1 = Groups, 2 = My Trips, 3 = Profile.
 ///
 /// Use it as `Scaffold.bottomNavigationBar`. It reserves its own height
 /// (including the raised Scan button and the device's bottom safe area), so
@@ -99,12 +98,27 @@ class TriplyBottomNav extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: _NavItem(
-                  label: 'Home',
-                  icon: Icons.home_outlined,
-                  selectedIcon: Icons.home_rounded,
-                  selected: selectedIndex == 0,
-                  onTap: () => onSelected(0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _NavItem(
+                        label: 'Home',
+                        icon: Icons.home_outlined,
+                        selectedIcon: Icons.home_rounded,
+                        selected: selectedIndex == 0,
+                        onTap: () => onSelected(0),
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavItem(
+                        label: 'Groups',
+                        icon: Icons.groups_outlined,
+                        selectedIcon: Icons.groups_rounded,
+                        selected: selectedIndex == 1,
+                        onTap: () => onSelected(1),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: _centerGap),
@@ -116,8 +130,8 @@ class TriplyBottomNav extends StatelessWidget {
                         label: 'My Trips',
                         icon: Icons.luggage_outlined,
                         selectedIcon: Icons.luggage_rounded,
-                        selected: selectedIndex == 1,
-                        onTap: () => onSelected(1),
+                        selected: selectedIndex == 2,
+                        onTap: () => onSelected(2),
                       ),
                     ),
                     Expanded(
@@ -125,8 +139,8 @@ class TriplyBottomNav extends StatelessWidget {
                         label: 'Profile',
                         icon: Icons.person_outline_rounded,
                         selectedIcon: Icons.person_rounded,
-                        selected: selectedIndex == 2,
-                        onTap: () => onSelected(2),
+                        selected: selectedIndex == 3,
+                        onTap: () => onSelected(3),
                       ),
                     ),
                   ],
