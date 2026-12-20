@@ -7,7 +7,9 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_publishable_key: str
     supabase_service_role_key: str | None = None
-
+    railradar_api_key: str | None = None
+    oag_flight_info_api_key: str | None = None
+    firebase_service_account_path: str | None = None
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

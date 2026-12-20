@@ -37,3 +37,7 @@ coverage/
 
 # Logs
 *.log
+
+# Firebase service account credentials
+firebase-service-account.json
+*-service-account.json
