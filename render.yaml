@@ -2,7 +2,7 @@ services:
   - type: web
     name: triply-api
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     rootDir: backend
     buildCommand: pip install uv && uv sync --frozen --no-dev
