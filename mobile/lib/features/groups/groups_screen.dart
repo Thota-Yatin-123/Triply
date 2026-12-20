@@ -1,9 +1,17 @@
-import 'package:flutter/services.dart';
+import 'dart:async';
+
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/triply_tokens.dart';
+import 'group_member_profile_screen.dart';
 import 'group_service.dart';
+import 'group_widgets.dart';
+
+// ===========================================================================
+// Groups list (the Groups tab)
+// ===========================================================================
 
 class GroupsScreen extends StatefulWidget {
   const GroupsScreen({super.key});
@@ -15,6 +23,7 @@ class GroupsScreen extends StatefulWidget {
 class _GroupsScreenState extends State<GroupsScreen> {
   final _service = GroupService();
   List<Map<String, dynamic>> _groups = [];
+  List<Map<String, dynamic>> _incomingInvitations = [];
   bool _loading = true;
   String? _error;
 
@@ -24,219 +33,351 @@ class _GroupsScreenState extends State<GroupsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [silent] refreshes in the background without swapping the list for a
+  /// loading state, so returning from a group never flashes.
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final groups = await _service.getGroups();
-      if (mounted) setState(() => _groups = groups);
+      List<Map<String, dynamic>> incoming = [];
+      try {
+        incoming = await _service.getMyInvitations();
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _groups = groups;
+        _incomingInvitations = incoming;
+        _error = null;
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (!mounted) return;
+      if (!silent || _groups.isEmpty) {
+        setState(() => _error = groupErrorText(e));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  Future<void> _respondToIncoming(
+    Map<String, dynamic> invitation,
+    bool accept,
+  ) async {
+    final id = invitation['invitation_id'].toString();
+    try {
+      if (accept) {
+        await _service.acceptTriplyInvitation(id);
+      } else {
+        await _service.declineTriplyInvitation(id);
+      }
+      await _load(silent: true);
+      if (mounted) {
+        showGroupSnack(
+          context,
+          accept ? 'You joined the group' : 'Invitation declined',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Could not respond: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Widget _incomingInvitationSection() {
+    if (_incomingInvitations.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GroupSectionHeader(
+          title: 'Group invitations',
+          subtitle: 'Invitations sent to your Triply account.',
+          trailing: GroupChip(label: '${_incomingInvitations.length}'),
+        ),
+        GroupSurface(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (var i = 0; i < _incomingInvitations.length; i++) ...[
+                if (i > 0) const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _incomingInvitations[i]['group_name']?.toString() ??
+                            'Triply group',
+                        style: TriplyType.title,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Invited by ${_incomingInvitations[i]['invited_by_name'] ?? 'a group member'}',
+                        style: TriplyType.bodySm.copyWith(
+                          color: TriplyColors.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: () => _respondToIncoming(
+                                _incomingInvitations[i],
+                                true,
+                              ),
+                              child: const Text('Accept'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _respondToIncoming(
+                                _incomingInvitations[i],
+                                false,
+                              ),
+                              child: const Text('Decline'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: TriplySpacing.lg),
+      ],
+    );
+  }
+
   Future<void> _createGroup() async {
-    final name = TextEditingController();
-    final description = TextEditingController();
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create a group'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              maxLength: 80,
-              decoration: const InputDecoration(
-                labelText: 'Group name',
-                hintText: 'e.g. Family',
-              ),
-            ),
-            TextField(
-              controller: description,
-              maxLength: 500,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Description (optional)',
-              ),
-            ),
-          ],
+    final created = await showGroupFormSheet(
+      context,
+      icon: Icons.group_add_rounded,
+      title: 'Create a group',
+      subtitle: 'Groups are private. Only people you invite can join.',
+      submitLabel: 'Create group',
+      fields: const [
+        GroupFieldSpec(
+          label: 'Group name',
+          hint: 'e.g. Family',
+          maxLength: 80,
+          required: true,
+          requiredMessage: 'Give your group a name',
+          capitalization: TextCapitalization.words,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (name.text.trim().isNotEmpty) {
-                Navigator.pop(context, true);
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+        GroupFieldSpec(
+          label: 'Description (optional)',
+          maxLength: 500,
+          maxLines: 3,
+          capitalization: TextCapitalization.sentences,
+        ),
+      ],
+      onSubmit: (values) async {
+        await _service.createGroup(values[0], values[1]);
+      },
     );
-
-    if (result != true) return;
-
-    try {
-      await _service.createGroup(name.text, description.text);
-      await _load();
-      if (mounted) _message('Group created');
-    } catch (e) {
-      if (mounted) _message('Could not create group: $e');
-    } finally {
-      name.dispose();
-      description.dispose();
-    }
+    if (!created || !mounted) return;
+    await _load(silent: true);
+    if (mounted) showGroupSnack(context, 'Group created');
   }
 
-  Future<void> _acceptInvitation() async {
-    final token = TextEditingController();
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Join a group'),
-        content: TextField(
-          controller: token,
-          decoration: const InputDecoration(
-            labelText: 'Invitation code',
-            hintText: 'Paste the code you received',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (token.text.trim().isNotEmpty) {
-                Navigator.pop(context, true);
-              }
-            },
-            child: const Text('Join'),
-          ),
-        ],
-      ),
+  Future<void> _openGroup(Map<String, dynamic> group) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => GroupDetailScreen(group: group)),
     );
-
-    if (result != true) {
-      token.dispose();
-      return;
-    }
-
-    try {
-      await _service.acceptInvitation(token.text);
-      await _load();
-      if (mounted) _message('You joined the group');
-    } catch (e) {
-      if (mounted) _message('Could not join group: $e');
-    } finally {
-      token.dispose();
-    }
-  }
-
-  void _message(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    if (mounted) _load(silent: true);
   }
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(silent: true),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: groupPagePadding(context, top: 4, bottom: 24),
+        children: _children(),
+      ),
+    );
+  }
+
+  List<Widget> _children() {
+    if (_loading && _groups.isEmpty) {
+      return [
+        const _GroupsIntro(),
+        const SizedBox(height: TriplySpacing.lg),
+        const GroupSkeletonList(count: 3, height: 92),
+      ];
+    }
+
+    if (_error != null && _groups.isEmpty) {
+      return [
+        GroupStatePanel(
+          icon: Icons.cloud_off_outlined,
+          title: 'Couldn’t load your groups',
+          message: _error!,
+          primaryLabel: 'Try again',
+          onPrimary: _load,
+          isError: true,
+        ),
+      ];
+    }
+
+    if (_groups.isEmpty) {
+      return [
+        const _GroupsIntro(),
+        const SizedBox(height: TriplySpacing.lg),
+        _incomingInvitationSection(),
+        GroupStatePanel(
+          icon: Icons.groups_2_outlined,
+          title: 'No groups yet',
+          message:
+              'Create a private group for your family or travel circle, '
+              'then invite members to join.',
+          primaryLabel: 'Create a group',
+          onPrimary: _createGroup,
+        ),
+      ];
+    }
+
+    final me = SupabaseUser.currentId;
+    return [
+      const _GroupsIntro(),
+      const SizedBox(height: TriplySpacing.lg),
+      _incomingInvitationSection(),
+      const SizedBox(height: TriplySpacing.md),
+      GroupSectionHeader(
+        title: 'Your groups',
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${_groups.length}',
+              style: TriplyType.label.copyWith(color: TriplyColors.inkMuted),
+            ),
+            const SizedBox(width: TriplySpacing.sm),
+            TextButton.icon(
+              onPressed: _createGroup,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+      for (final group in _groups)
+        Padding(
+          padding: const EdgeInsets.only(bottom: TriplySpacing.sm),
+          child: _GroupCard(
+            group: group,
+            isOwner: group['owner_id']?.toString() == me,
+            onTap: () => _openGroup(group),
+          ),
+        ),
+    ];
+  }
+}
+
+class _GroupsIntro extends StatelessWidget {
+  const _GroupsIntro();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'Private circles for family and travel companions. Each group is '
+      'separate: what you share in one is never shared with another.',
+      style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+    );
+  }
+}
+
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({
+    required this.group,
+    required this.isOwner,
+    required this.onTap,
+  });
+
+  final Map<String, dynamic> group;
+  final bool isOwner;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = group['name'].toString();
+    final description = group['description']?.toString() ?? '';
+    final created = formatGroupDate(group['created_at']);
+
+    return GroupSurface(
+      raised: true,
+      onTap: onTap,
+      padding: const EdgeInsets.all(16),
+      child: Row(
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Your groups',
-                  style: TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.w700,
-                    color: TriplyColors.navy,
+          GroupAvatar(
+            name: name,
+            seed: group['id'].toString(),
+            imagePath: group['image_path']?.toString(),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TriplyType.title,
+                      ),
+                    ),
+                    if (isOwner) ...[
+                      const SizedBox(width: 8),
+                      const RoleChip(role: 'owner'),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  description.isNotEmpty
+                      ? description
+                      : (created.isNotEmpty
+                            ? 'Created $created'
+                            : 'Private group'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TriplyType.bodySm.copyWith(
+                    color: TriplyColors.inkMuted,
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Join with invitation code',
-                onPressed: _acceptInvitation,
-                icon: const Icon(Icons.group_add_outlined),
-              ),
-              IconButton(
-                tooltip: 'Create group',
-                onPressed: _createGroup,
-                icon: const Icon(Icons.add_circle_outline_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Keep your family and travel circles connected.',
-            style: TextStyle(color: TriplyColors.inkMuted, fontSize: 14),
-          ),
-          const SizedBox(height: 22),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(36),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            _StateMessage(
-              icon: Icons.cloud_off_outlined,
-              title: 'Could not load groups',
-              detail: _error!,
-              action: 'Try again',
-              onTap: _load,
-            )
-          else if (_groups.isEmpty)
-            _StateMessage(
-              icon: Icons.groups_2_outlined,
-              title: 'No groups yet',
-              detail: 'Create a group for your family or join one with an invitation code.',
-              action: 'Create your first group',
-              onTap: _createGroup,
-            )
-          else
-            ..._groups.map(
-              (group) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _GroupCard(
-                  group: group,
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => GroupDetailScreen(group: group),
-                      ),
-                    );
-                    _load();
-                  },
-                ),
-              ),
+              ],
             ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _createGroup,
-            icon: const Icon(Icons.add),
-            label: const Text('Create a group'),
           ),
+          const SizedBox(width: 8),
+          const Icon(Icons.chevron_right_rounded, color: TriplyColors.inkFaint),
         ],
       ),
     );
   }
 }
+
+// ===========================================================================
+// Group detail
+// ===========================================================================
 
 class GroupDetailScreen extends StatefulWidget {
   const GroupDetailScreen({required this.group, super.key});
@@ -249,15 +390,18 @@ class GroupDetailScreen extends StatefulWidget {
 
 class _GroupDetailScreenState extends State<GroupDetailScreen> {
   final _service = GroupService();
+  late final Map<String, dynamic> _group = Map<String, dynamic>.from(
+    widget.group,
+  );
   List<Map<String, dynamic>> _members = [];
   List<Map<String, dynamic>> _invitations = [];
   bool _loading = true;
   String? _error;
+  int _selectedTab = 0;
 
-  String get _groupId => widget.group['id'].toString();
-  String get _currentUserId => _serviceUserId;
-
-  String get _serviceUserId => SupabaseUser.currentId;
+  String get _groupId => _group['id'].toString();
+  String get _groupName => _group['name'].toString();
+  String get _currentUserId => SupabaseUser.currentId;
 
   String get _myRole {
     final member = _members.where(
@@ -275,11 +419,21 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  bool _isAdminFor(List<Map<String, dynamic>> members) {
+    final member = members.where(
+      (m) => m['user_id'].toString() == _currentUserId,
+    );
+    return member.isNotEmpty &&
+        ['owner', 'admin'].contains(member.first['role']);
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final members = await _service.getMembers(_groupId);
       final invitations = _isAdminFor(members)
@@ -289,259 +443,407 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       setState(() {
         _members = members;
         _invitations = invitations;
+        _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && (!silent || _members.isEmpty)) {
+        setState(() => _error = groupErrorText(e));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  bool _isAdminFor(List<Map<String, dynamic>> members) {
-    final member = members.where(
-      (m) => m['user_id'].toString() == _currentUserId,
-    );
-    return member.isNotEmpty &&
-        ['owner', 'admin'].contains(member.first['role']);
-  }
-
-  void _message(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
+  // -------------------------------------------------------------------------
+  // Actions
+  // -------------------------------------------------------------------------
 
   Future<void> _invite() async {
-    final email = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Invite someone'),
-        content: TextField(
-          controller: email,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Their email address'),
+      isScrollControlled: true,
+      backgroundColor: TriplyColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _GroupInvitationManager(
+        service: _service,
+        groupId: _groupId,
+        groupName: _groupName,
+        initialInvitations: _invitations,
+        onChanged: () => _load(silent: true),
+      ),
+    );
+    if (mounted) await _load(silent: true);
+  }
+
+  Future<void> _pickGroupPhoto() async {
+    if (!_isOwner) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (picked == null || !mounted) return;
+      final extension = picked.name.split('.').last.toLowerCase();
+      if (!['jpg', 'jpeg', 'png', 'webp'].contains(extension)) {
+        showGroupSnack(context, 'Choose a JPG, PNG or WebP image', error: true);
+        return;
+      }
+      final contentType = extension == 'png'
+          ? 'image/png'
+          : extension == 'webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+      final oldPath = _group['image_path']?.toString();
+      final path = await _service.uploadGroupPhoto(
+        _groupId,
+        await picked.readAsBytes(),
+        extension == 'jpeg' ? 'jpg' : extension,
+        contentType,
+      );
+      if (!mounted) return;
+      setState(() => _group['image_path'] = path);
+      if (oldPath != null && oldPath != path) {
+        await Supabase.instance.client.storage.from('group-photos').remove([
+          oldPath,
+        ]);
+      }
+      if (mounted) showGroupSnack(context, 'Group photo updated');
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Could not update photo: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _removeGroupPhoto() async {
+    if (!_isOwner) return;
+    final oldPath = _group['image_path']?.toString();
+    if (oldPath == null || oldPath.isEmpty) return;
+    final confirmed = await showGroupConfirm(
+      context,
+      title: 'Remove group photo?',
+      message: 'The group will return to its initials avatar.',
+      confirmLabel: 'Remove photo',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _service.removeGroupPhoto(_groupId, oldPath);
+      if (mounted) {
+        setState(() => _group['image_path'] = null);
+        showGroupSnack(context, 'Group photo removed');
+      }
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Could not remove photo: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _editGroup() async {
+    var newName = _groupName;
+    var newDescription = '';
+    final saved = await showGroupFormSheet(
+      context,
+      icon: Icons.edit_outlined,
+      title: 'Edit group',
+      submitLabel: 'Save changes',
+      fields: [
+        GroupFieldSpec(
+          label: 'Group name',
+          initial: _groupName,
+          maxLength: 80,
+          required: true,
+          requiredMessage: 'Give your group a name',
+          capitalization: TextCapitalization.words,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+        GroupFieldSpec(
+          label: 'Description (optional)',
+          initial: _group['description']?.toString() ?? '',
+          maxLength: 500,
+          maxLines: 3,
+          capitalization: TextCapitalization.sentences,
+        ),
+      ],
+      onSubmit: (values) async {
+        await _service.updateGroup(_groupId, values[0], values[1]);
+        newName = values[0];
+        newDescription = values[1];
+      },
+    );
+    if (!saved || !mounted) return;
+    setState(() {
+      _group['name'] = newName;
+      _group['description'] = newDescription.isEmpty ? null : newDescription;
+    });
+    showGroupSnack(context, 'Group updated');
+  }
+
+  Future<void> _deleteGroup() async {
+    final confirmed = await showGroupConfirm(
+      context,
+      title: 'Delete “$_groupName”?',
+      message:
+          'This removes the group and its membership for everyone. It does '
+          'not delete anyone’s account or trips. This can’t be undone.',
+      confirmLabel: 'Delete group',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _service.deleteGroup(_groupId);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Could not delete group: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _leaveGroup() async {
+    final confirmed = await showGroupConfirm(
+      context,
+      title: 'Leave this group?',
+      message:
+          'You’ll lose access to $_groupName and its members. To rejoin, an '
+          'admin will need to invite you again.',
+      confirmLabel: 'Leave group',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _service.leaveGroup(_groupId);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Could not leave group: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _groupMenu(String action) async {
+    switch (action) {
+      case 'delete':
+        await _deleteGroup();
+      case 'leave':
+        await _leaveGroup();
+    }
+  }
+
+  /// The actions the current person may take on [member]. The rules mirror
+  /// what the backend enforces: only the owner manages admins and ownership,
+  /// and admins may remove regular members.
+  List<GroupAction> _actionsFor(Map<String, dynamic> member) {
+    final userId = member['user_id'].toString();
+    final role = member['role'].toString();
+    if (userId == _currentUserId) return const [];
+
+    const remove = GroupAction(
+      value: 'remove',
+      icon: Icons.person_remove_outlined,
+      label: 'Remove from group',
+      description: 'They’ll lose access to this group.',
+      destructive: true,
+    );
+    const transfer = GroupAction(
+      value: 'transfer',
+      icon: Icons.workspace_premium_outlined,
+      label: 'Transfer ownership',
+      description: 'They become the owner and you become an admin.',
+    );
+
+    if (_isOwner) {
+      if (role == 'member') {
+        return const [
+          GroupAction(
+            value: 'admin',
+            icon: Icons.admin_panel_settings_outlined,
+            label: 'Make admin',
+            description: 'Admins can invite and remove members.',
           ),
-          FilledButton(
-            onPressed: () {
-              if (email.text.trim().contains('@')) {
-                Navigator.pop(context, true);
-              }
-            },
-            child: const Text('Create invitation'),
+          transfer,
+          remove,
+        ];
+      }
+      if (role == 'admin') {
+        return const [
+          GroupAction(
+            value: 'member',
+            icon: Icons.person_outline_rounded,
+            label: 'Remove admin role',
+            description: 'They’ll become a regular member.',
+          ),
+          transfer,
+        ];
+      }
+      return const [];
+    }
+    if (_isAdmin && role == 'member') return const [remove];
+    return const [];
+  }
+
+  Future<void> _manageMember(Map<String, dynamic> member) async {
+    final actions = _actionsFor(member);
+    if (actions.isEmpty) return;
+    final userId = member['user_id'].toString();
+    final name = member['display_name']?.toString() ?? 'Triply member';
+
+    final action = await showGroupActionSheet(
+      context,
+      title: name,
+      subtitle: groupRoleLabel(member['role'].toString()),
+      actions: actions,
+    );
+    if (action == null || !mounted) return;
+
+    try {
+      String message;
+      switch (action) {
+        case 'admin':
+          await _service.setAdmin(_groupId, userId, true);
+          message = '$name is now an admin';
+        case 'member':
+          await _service.setAdmin(_groupId, userId, false);
+          message = '$name is no longer an admin';
+        case 'transfer':
+          final ok = await showGroupConfirm(
+            context,
+            title: 'Transfer ownership to $name?',
+            message:
+                'They’ll become the owner and you’ll become an admin. You '
+                'can’t undo this yourself; only the new owner can transfer '
+                'ownership again.',
+            confirmLabel: 'Transfer ownership',
+          );
+          if (!ok || !mounted) return;
+          await _service.transferOwnership(_groupId, userId);
+          message = '$name is now the owner';
+        case 'remove':
+          final ok = await showGroupConfirm(
+            context,
+            title: 'Remove $name?',
+            message: '$name will lose access to $_groupName.',
+            confirmLabel: 'Remove',
+            destructive: true,
+          );
+          if (!ok || !mounted) return;
+          await _service.removeMember(_groupId, userId);
+          message = '$name was removed';
+        default:
+          return;
+      }
+      await _load(silent: true);
+      if (mounted) showGroupSnack(context, message);
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(
+          context,
+          'Action failed: ${groupErrorText(e)}',
+          error: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _openProfile(Map<String, dynamic> member) async {
+    final userId = member['user_id'].toString();
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => GroupMemberProfileScreen(
+          groupId: _groupId,
+          memberId: userId,
+          memberName: member['display_name']?.toString() ?? 'Triply member',
+          isSelf: false,
+          groupName: _groupName,
+          role: member['role']?.toString(),
+          avatarUrl: member['avatar_url']?.toString(),
+        ),
+      ),
+    );
+    if (mounted) _load(silent: true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Build
+  // -------------------------------------------------------------------------
+
+  List<Map<String, dynamic>> get _sortedMembers {
+    int rank(Map<String, dynamic> m) {
+      switch (m['role'].toString()) {
+        case 'owner':
+          return 0;
+        case 'admin':
+          return 1;
+        default:
+          return 2;
+      }
+    }
+
+    String name(Map<String, dynamic> m) =>
+        (m['display_name']?.toString() ?? '').toLowerCase();
+
+    return [..._members]..sort((a, b) {
+      final byRole = rank(a).compareTo(rank(b));
+      return byRole != 0 ? byRole : name(a).compareTo(name(b));
+    });
+  }
+
+  PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    String label, {
+    bool destructive = false,
+    bool enabled = true,
+    String? note,
+  }) {
+    final color = !enabled
+        ? TriplyColors.inkFaint
+        : destructive
+        ? TriplyColors.fieldError
+        : TriplyColors.ink;
+    return PopupMenuItem<String>(
+      value: value,
+      enabled: enabled,
+      child: Row(
+        children: [
+          Icon(icon, size: TriplyIconSize.md, color: color),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: TriplyType.label.copyWith(color: color)),
+                if (note != null) Text(note, style: TriplyType.caption),
+              ],
+            ),
           ),
         ],
       ),
     );
-
-    if (confirmed != true) {
-      email.dispose();
-      return;
-    }
-
-    try {
-      final token = await _service.inviteMember(_groupId, email.text);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Invitation code created'),
-          content: SelectableText(
-            'Share this code securely with ${email.text.trim()}.\n\n'
-            '$token\n\n'
-            'They must sign in using that confirmed email address and enter this code under Groups.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: token));
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: const Text('Copy code'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
-      );
-      await _load();
-    } catch (e) {
-      if (mounted) _message('Could not create invitation: $e');
-    } finally {
-      email.dispose();
-    }
-  }
-
-  Future<void> _memberAction(Map<String, dynamic> member) async {
-    final userId = member['user_id'].toString();
-    final role = member['role'].toString();
-    final isSelf = userId == _currentUserId;
-    final isTargetAdmin = role == 'admin' || role == 'owner';
-
-    if (!_isOwner && (isTargetAdmin || isSelf)) {
-      if (isSelf && role == 'member') {
-        await _confirmMemberRemoval(userId, 'Leave this group?');
-      }
-      return;
-    }
-
-    if (!_isOwner && role != 'member') return;
-    if (_isOwner && role == 'owner') return;
-
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            if (_isOwner && role == 'member')
-              ListTile(
-                leading: const Icon(Icons.admin_panel_settings_outlined),
-                title: const Text('Make admin'),
-                onTap: () => Navigator.pop(context, 'admin'),
-              ),
-            if (_isOwner && role == 'admin')
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: const Text('Remove admin role'),
-                onTap: () => Navigator.pop(context, 'member'),
-              ),
-            if (_isOwner && !isSelf)
-              ListTile(
-                leading: const Icon(Icons.workspace_premium_outlined),
-                title: const Text('Transfer ownership'),
-                onTap: () => Navigator.pop(context, 'transfer'),
-              ),
-            if (!isTargetAdmin)
-              ListTile(
-                leading: const Icon(Icons.person_remove_outlined),
-                title: const Text('Remove from group'),
-                onTap: () => Navigator.pop(context, 'remove'),
-              ),
-          ],
-        ),
-      ),
-    );
-
-    if (action == null) return;
-
-    try {
-      if (action == 'admin' || action == 'member') {
-        await _service.setAdmin(_groupId, userId, action == 'admin');
-      } else if (action == 'remove') {
-        await _service.removeMember(_groupId, userId);
-      } else if (action == 'transfer') {
-        final confirm = await _confirm(
-          'Transfer ownership?',
-          'You will become an admin. This action cannot be undone by you alone.',
-        );
-        if (confirm) {
-          await _service.transferOwnership(_groupId, userId);
-        } else {
-          return;
-        }
-      }
-      await _load();
-    } catch (e) {
-      if (mounted) _message('Action failed: $e');
-    }
-  }
-
-  Future<void> _confirmMemberRemoval(String userId, String title) async {
-    if (!await _confirm(title, 'You will lose access to this group.')) return;
-    try {
-      await _service.removeMember(_groupId, userId);
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) _message('Could not leave group: $e');
-    }
-  }
-
-  Future<bool> _confirm(String title, String detail) async {
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(title),
-            content: Text(detail),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Confirm'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-  }
-
-  Future<void> _groupMenu(String action) async {
-    try {
-      if (action == 'edit') {
-        final name = TextEditingController(text: widget.group['name']);
-        final description = TextEditingController(
-          text: widget.group['description']?.toString() ?? '',
-        );
-        final save = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Edit group'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  maxLength: 80,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                TextField(
-                  controller: description,
-                  maxLength: 500,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () =>
-                    Navigator.pop(context, name.text.trim().isNotEmpty),
-                child: const Text('Save'),
-              ),
-            ],
-          ),
-        );
-        if (save == true) {
-          await _service.updateGroup(_groupId, name.text, description.text);
-          if (mounted) setState(() {});
-        }
-        name.dispose();
-        description.dispose();
-      } else if (action == 'delete') {
-        if (await _confirm(
-          'Delete this group?',
-          'This removes the group and its membership. It does not delete anyone’s account or trips.',
-        )) {
-          await _service.deleteGroup(_groupId);
-          if (mounted) Navigator.pop(context);
-        }
-      } else if (action == 'leave') {
-        await _confirmMemberRemoval(_currentUserId, 'Leave this group?');
-      }
-    } catch (e) {
-      if (mounted) _message('Action failed: $e');
-    }
   }
 
   @override
@@ -549,284 +851,947 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     return Scaffold(
       backgroundColor: TriplyColors.canvas,
       appBar: AppBar(
-        backgroundColor: TriplyColors.canvas,
-        title: Text(
-          widget.group['name'].toString(),
-          style: const TextStyle(
-            color: TriplyColors.navy,
-            fontWeight: FontWeight.w700,
+        title: const Text('Group'),
+        actions: [
+          if (!_loading && _error == null && _isAdmin)
+            IconButton(
+              tooltip: 'Invitations',
+              onPressed: _invite,
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+            ),
+          if (!_loading && _error == null)
+            PopupMenuButton<String>(
+              tooltip: 'Group options',
+              icon: const Icon(Icons.more_horiz_rounded),
+              color: TriplyColors.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: TriplyRadii.controlRadius,
+              ),
+              onSelected: _groupMenu,
+              itemBuilder: (context) => [
+                if (_isOwner) ...[
+                  _menuItem(
+                    'leave',
+                    Icons.logout_rounded,
+                    'Leave group',
+                    enabled: false,
+                    note: 'Transfer ownership first',
+                  ),
+                  _menuItem(
+                    'delete',
+                    Icons.delete_outline_rounded,
+                    'Delete group',
+                    destructive: true,
+                  ),
+                ] else
+                  _menuItem(
+                    'leave',
+                    Icons.logout_rounded,
+                    'Leave group',
+                    destructive: true,
+                  ),
+              ],
+            ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final padding = groupPagePadding(context, top: 4, bottom: 40);
+
+    if (_loading) {
+      return ListView(
+        padding: padding,
+        children: const [
+          GroupSkeleton(height: 168, radius: TriplyRadii.card),
+          SizedBox(height: TriplySpacing.lg),
+          GroupSkeletonList(count: 3, height: 68),
+        ],
+      );
+    }
+
+    if (_error != null) {
+      return ListView(
+        padding: padding,
+        children: [
+          GroupStatePanel(
+            icon: Icons.cloud_off_outlined,
+            title: 'Couldn’t load this group',
+            message: _error!,
+            primaryLabel: 'Try again',
+            onPrimary: _load,
+            isError: true,
+          ),
+        ],
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => _load(silent: true),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: padding,
+        children: [
+          _hero(),
+          const SizedBox(height: TriplySpacing.lg),
+          _groupTabs(),
+          const SizedBox(height: TriplySpacing.lg),
+          if (_selectedTab == 0)
+            _membersSection()
+          else if (_selectedTab == 1)
+            _calendarSection()
+          else if (_selectedTab == 2)
+            _tripsSection()
+          else if (_selectedTab == 3)
+            _albumsSection()
+          else
+            GroupMemberProfileScreen(
+              key: ValueKey('group-privacy-$_groupId'),
+              groupId: _groupId,
+              memberId: _currentUserId,
+              memberName: 'You',
+              groupName: _groupName,
+              isSelf: true,
+              role: _myRole,
+              embedded: true,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupTabs() {
+    return GroupSurface(
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        children: [
+          _groupTab(
+            index: 0,
+            label: 'Members',
+            icon: Icons.people_alt_outlined,
+          ),
+          _groupTab(
+            index: 1,
+            label: 'Calendar',
+            icon: Icons.calendar_month_outlined,
+          ),
+          _groupTab(
+            index: 2,
+            label: 'Trips',
+            icon: Icons.flight_takeoff_outlined,
+          ),
+          _groupTab(
+            index: 3,
+            label: 'Albums',
+            icon: Icons.photo_library_outlined,
+          ),
+          _groupTab(index: 4, label: 'Privacy', icon: Icons.shield_outlined),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupTab({
+    required int index,
+    required String label,
+    required IconData icon,
+  }) {
+    final selected = _selectedTab == index;
+
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => _selectedTab = index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected ? TriplyColors.canvas : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 19,
+                color: selected ? TriplyColors.ink : TriplyColors.inkMuted,
+              ),
+              const SizedBox(height: 5),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TriplyType.label.copyWith(
+                    color: selected ? TriplyColors.ink : TriplyColors.inkMuted,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          if (_isAdmin)
-            IconButton(
-              tooltip: 'Invite member',
-              onPressed: _invite,
-              icon: const Icon(Icons.person_add_alt_1),
-            ),
-          PopupMenuButton<String>(
-            onSelected: _groupMenu,
-            itemBuilder: (context) => [
-              if (_isOwner)
-                const PopupMenuItem(value: 'edit', child: Text('Edit group')),
-              if (_isOwner)
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: Text('Delete group'),
+      ),
+    );
+  }
+
+  Widget _tripsSection() {
+    return _groupFeaturePlaceholder(
+      title: 'Group trips',
+      subtitle: 'Travel plans shared by everyone in this group.',
+      icon: Icons.flight_takeoff_outlined,
+      message: 'Shared trips will appear here',
+      detail:
+          'When a member shares a trip with this group, '
+          'you will find their destination, travel dates and shared '
+          'tickets here.',
+    );
+  }
+
+  Widget _albumsSection() {
+    return _groupFeaturePlaceholder(
+      title: 'Group albums',
+      subtitle: 'Photos and videos shared by everyone in this group.',
+      icon: Icons.photo_library_outlined,
+      message: 'Your shared memories start here',
+      detail:
+          'Create albums for family trips and occasions. '
+          'Everyone in the group will be able to contribute and '
+          'revisit shared memories.',
+    );
+  }
+
+  Widget _groupFeaturePlaceholder({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required String message,
+    required String detail,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GroupSectionHeader(title: title, subtitle: subtitle),
+        GroupSurface(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              GroupIconTile(icon: icon, size: 52),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TriplyType.title,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _calendarSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GroupSectionHeader(
+          title: 'Group calendar',
+          subtitle: 'Travel plans shared by everyone in this group.',
+        ),
+        GroupSurface(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const GroupIconTile(
+                icon: Icons.calendar_month_outlined,
+                size: 52,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Your group calendar starts here',
+                textAlign: TextAlign.center,
+                style: TriplyType.title,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Trips shared by group members will appear here, '
+                'so everyone can see upcoming travel plans in one place.',
+                textAlign: TextAlign.center,
+                style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _hero() {
+    final description = _group['description']?.toString() ?? '';
+    final created = formatGroupDate(_group['created_at']);
+    final count = _members.length;
+
+    return GroupSurface(
+      raised: true,
+      radius: TriplyRadii.card,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              GestureDetector(
+                onTap: _isOwner ? _pickGroupPhoto : null,
+                onLongPress:
+                    _isOwner &&
+                        (_group['image_path']?.toString().isNotEmpty ?? false)
+                    ? _removeGroupPhoto
+                    : null,
+                child: Stack(
+                  children: [
+                    GroupAvatar(
+                      name: _groupName,
+                      seed: _groupId,
+                      size: 60,
+                      imagePath: _group['image_path']?.toString(),
+                    ),
+                    if (_isOwner)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: TriplyColors.navy,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Icon(
+                            Icons.camera_alt_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              if (!_isOwner)
-                const PopupMenuItem(value: 'leave', child: Text('Leave group')),
+              ),
+              const SizedBox(width: TriplySpacing.md),
+              Expanded(
+                child: Text(
+                  _groupName,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TriplyType.headline,
+                ),
+              ),
+              if (_isOwner)
+                IconButton(
+                  tooltip: 'Edit group',
+                  onPressed: _editGroup,
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+            ],
+          ),
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              description,
+              style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              GroupChip(
+                label: count == 1 ? '1 member' : '$count members',
+                icon: Icons.people_outline_rounded,
+              ),
+              RoleChip(role: _myRole, showMember: true),
+              if (created.isNotEmpty)
+                GroupChip(
+                  label: 'Created $created',
+                  icon: Icons.calendar_today_outlined,
+                  background: TriplyColors.canvas,
+                  foreground: TriplyColors.inkMuted,
+                  border: TriplyColors.divider,
+                ),
             ],
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(child: Text('Could not load group: $_error'))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  Text(
-                    widget.group['description']?.toString().isNotEmpty == true
-                        ? widget.group['description'].toString()
-                        : 'Your private group on Triply.',
-                    style: const TextStyle(
-                      color: TriplyColors.inkMuted,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Members',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: TriplyColors.navy,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${_members.length}',
-                        style: const TextStyle(color: TriplyColors.inkMuted),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ..._members.map(
-                    (member) => _MemberTile(
-                      member: member,
-                      isSelf: member['user_id'].toString() == _currentUserId,
-                      canManage: _isAdmin,
-                      onTap: () => _memberAction(member),
-                    ),
-                  ),
-                  if (_isAdmin) ...[
-                    const SizedBox(height: 28),
-                    const Text(
-                      'Invitations',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: TriplyColors.navy,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (_invitations.isEmpty)
-                      const Text(
-                        'No invitations yet.',
-                        style: TextStyle(color: TriplyColors.inkMuted),
-                      ),
-                    ..._invitations.map((invitation) {
-                      final pending =
-                          invitation['invitation_status'] == 'pending';
-                      return Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.mail_outline),
-                          title: Text(invitation['invited_email'].toString()),
-                          subtitle: Text(
-                            invitation['invitation_status'].toString(),
-                          ),
-                          trailing: pending
-                              ? IconButton(
-                                  tooltip: 'Revoke invitation',
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () async {
-                                    try {
-                                      await _service.revokeInvitation(
-                                        invitation['invitation_id'].toString(),
-                                      );
-                                      await _load();
-                                    } catch (e) {
-                                      _message('Could not revoke: $e');
-                                    }
-                                  },
-                                )
-                              : null,
-                        ),
-                      );
-                    }),
-                  ],
-                ],
-              ),
-            ),
+    );
+  }
+
+  Widget _membersSection() {
+    final members = _sortedMembers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GroupSectionHeader(
+          title: 'Members',
+          subtitle: 'Tap a member to see what they share with this group.',
+          trailing: Text(
+            '${members.length}',
+            style: TriplyType.label.copyWith(color: TriplyColors.inkMuted),
+          ),
+        ),
+        GroupSurface(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (var i = 0; i < members.length; i++) ...[
+                if (i > 0) const Divider(indent: 72),
+                _MemberRow(
+                  member: members[i],
+                  isSelf: members[i]['user_id'].toString() == _currentUserId,
+                  hasActions: _actionsFor(members[i]).isNotEmpty,
+                  onTap: () => _openProfile(members[i]),
+                  onManage: () => _manageMember(members[i]),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _GroupCard extends StatelessWidget {
-  const _GroupCard({required this.group, required this.onTap});
+// ===========================================================================
+// Rows
+// ===========================================================================
 
-  final Map<String, dynamic> group;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: TriplyColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: TriplyColors.divider),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 12,
-        ),
-        leading: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: TriplyColors.skyTint,
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: const Icon(Icons.groups_2_rounded, color: TriplyColors.navy),
-        ),
-        title: Text(
-          group['name'].toString(),
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            color: TriplyColors.navy,
-          ),
-        ),
-        subtitle: Text(
-          group['description']?.toString().isNotEmpty == true
-              ? group['description'].toString()
-              : 'Private group',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
-class _MemberTile extends StatelessWidget {
-  const _MemberTile({
+class _MemberRow extends StatelessWidget {
+  const _MemberRow({
     required this.member,
     required this.isSelf,
-    required this.canManage,
+    required this.hasActions,
     required this.onTap,
+    required this.onManage,
   });
 
   final Map<String, dynamic> member;
   final bool isSelf;
-  final bool canManage;
+  final bool hasActions;
   final VoidCallback onTap;
+  final VoidCallback onManage;
 
   @override
   Widget build(BuildContext context) {
     final name = member['display_name']?.toString() ?? 'Triply member';
     final role = member['role'].toString();
-    final avatar = member['avatar_url']?.toString();
+    final joined = formatGroupDate(member['joined_at']);
 
-    return Card(
-      elevation: 0,
-      color: TriplyColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: TriplyColors.divider),
-      ),
-      child: ListTile(
-        onTap: canManage ? onTap : null,
-        leading: CircleAvatar(
-          backgroundColor: TriplyColors.skyTint,
-          foregroundImage: avatar != null && avatar.isNotEmpty
-              ? NetworkImage(avatar)
-              : null,
-          child: avatar == null || avatar.isEmpty
-              ? const Icon(Icons.person_outline, color: TriplyColors.navy)
-              : null,
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 10, hasActions ? 4 : 16, 10),
+        child: Row(
+          children: [
+            MemberAvatar(
+              name: name,
+              avatarUrl: member['avatar_url']?.toString(),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      text: name,
+                      children: [
+                        if (isSelf)
+                          TextSpan(
+                            text: '  You',
+                            style: TriplyType.caption.copyWith(
+                              color: TriplyColors.skyDeep,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TriplyType.label,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      if (role == 'owner' || role == 'admin') ...[
+                        RoleChip(role: role),
+                        const SizedBox(width: 8),
+                      ],
+                      if (joined.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            'Joined $joined',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TriplyType.caption,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (hasActions)
+              IconButton(
+                tooltip: 'Manage $name',
+                icon: const Icon(Icons.more_horiz_rounded),
+                onPressed: onManage,
+              )
+            else
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: TriplyColors.inkFaint,
+              ),
+          ],
         ),
-        title: Text(
-          isSelf ? '$name (You)' : name,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-            color: TriplyColors.navy,
-          ),
-        ),
-        subtitle: Text(role[0].toUpperCase() + role.substring(1)),
-        trailing: canManage && role != 'owner'
-            ? const Icon(Icons.more_horiz)
-            : null,
       ),
     );
   }
 }
 
-class _StateMessage extends StatelessWidget {
-  const _StateMessage({
-    required this.icon,
-    required this.title,
-    required this.detail,
-    required this.action,
-    required this.onTap,
+/// Reads the signed-in user's id. Kept as a small public helper so the id
+/// comes from one place.
+class SupabaseUser {
+  static String get currentId => Supabase.instance.client.auth.currentUser!.id;
+}
+
+class _GroupInvitationManager extends StatefulWidget {
+  const _GroupInvitationManager({
+    required this.service,
+    required this.groupId,
+    required this.groupName,
+    required this.initialInvitations,
+    required this.onChanged,
   });
 
-  final IconData icon;
-  final String title;
-  final String detail;
-  final String action;
-  final VoidCallback onTap;
+  final GroupService service;
+  final String groupId;
+  final String groupName;
+  final List<Map<String, dynamic>> initialInvitations;
+  final VoidCallback onChanged;
+
+  @override
+  State<_GroupInvitationManager> createState() =>
+      _GroupInvitationManagerState();
+}
+
+class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
+  final _controller = TextEditingController();
+  Timer? _debounce;
+  List<Map<String, dynamic>> _results = [];
+  List<Map<String, dynamic>> _invitations = [];
+  bool _searching = false;
+  bool _loadingInvitations = false;
+  bool _showPast = false;
+  String? _searchError;
+  String? _busyUserId;
+  String? _revokingId;
+
+  @override
+  void initState() {
+    super.initState();
+    _invitations = List<Map<String, dynamic>>.from(widget.initialInvitations);
+    _refreshInvitations();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    final query = value.trim();
+    if (query.length < 2) {
+      setState(() {
+        _results = [];
+        _searching = false;
+        _searchError = null;
+      });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      _searchAccounts(query);
+    });
+  }
+
+  Future<void> _searchAccounts(String query) async {
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      final results = await widget.service.searchTriplyAccounts(
+        widget.groupId,
+        query,
+      );
+      if (!mounted || _controller.text.trim() != query) return;
+      setState(() {
+        _results = results;
+        _searching = false;
+      });
+    } catch (error) {
+      if (!mounted || _controller.text.trim() != query) return;
+      setState(() {
+        _searching = false;
+        _searchError = groupErrorText(error);
+      });
+    }
+  }
+
+  Future<void> _refreshInvitations() async {
+    setState(() => _loadingInvitations = true);
+    try {
+      final rows = await widget.service.getInvitations(widget.groupId);
+      if (!mounted) return;
+      setState(() => _invitations = rows);
+    } catch (error) {
+      if (mounted) {
+        showGroupSnack(context, groupErrorText(error), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _loadingInvitations = false);
+    }
+  }
+
+  Future<void> _invite(Map<String, dynamic> account) async {
+    final userId = account['user_id']?.toString();
+    if (userId == null || userId.isEmpty) return;
+    setState(() => _busyUserId = userId);
+    try {
+      await widget.service.inviteTriplyAccount(widget.groupId, userId);
+      if (!mounted) return;
+      showGroupSnack(context, 'Invitation sent.');
+      setState(() {
+        _results.removeWhere((row) => row['user_id']?.toString() == userId);
+      });
+      await _refreshInvitations();
+      widget.onChanged();
+    } catch (error) {
+      if (mounted) {
+        showGroupSnack(context, groupErrorText(error), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busyUserId = null);
+    }
+  }
+
+  Future<void> _revoke(Map<String, dynamic> invitation) async {
+    final id = invitation['invitation_id']?.toString();
+    if (id == null || id.isEmpty) return;
+    setState(() => _revokingId = id);
+    try {
+      await widget.service.revokeInvitation(id);
+      if (!mounted) return;
+      showGroupSnack(context, 'Invitation revoked.');
+      await _refreshInvitations();
+      widget.onChanged();
+    } catch (error) {
+      if (mounted) {
+        showGroupSnack(context, groupErrorText(error), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _revokingId = null);
+    }
+  }
+
+  String _displayName(Map<String, dynamic> account) {
+    final name = account['display_name']?.toString().trim() ?? '';
+    return name.isEmpty ? 'Triply member' : name;
+  }
+
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 36),
-      child: Column(
-        children: [
-          Icon(icon, size: 42, color: TriplyColors.skyDeep),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: TriplyColors.navy,
-            ),
+    final pending = _invitations
+        .where((row) => row['invitation_status'] == 'pending')
+        .toList();
+    final past = _invitations
+        .where((row) => row['invitation_status'] != 'pending')
+        .toList();
+
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.86,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: TriplyColors.divider,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Manage invitations', style: TriplyType.headline),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Invite registered Triply accounts to ${widget.groupName}.',
+                          style: TriplyType.caption.copyWith(
+                            color: TriplyColors.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _controller,
+                onChanged: _onQueryChanged,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Search by name',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searching
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : IconButton(
+                          onPressed: () {
+                            _controller.clear();
+                            _onQueryChanged('');
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
+                  filled: true,
+                  fillColor: TriplyColors.canvas,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              if (_searchError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _searchError!,
+                  style: TriplyType.caption.copyWith(
+                    color: TriplyColors.fieldError,
+                  ),
+                ),
+              ],
+              if (_controller.text.trim().length < 2) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Enter at least 2 characters to search.',
+                  style: TriplyType.caption.copyWith(
+                    color: TriplyColors.inkMuted,
+                  ),
+                ),
+              ] else if (!_searching &&
+                  _results.isEmpty &&
+                  _searchError == null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'No matching accounts found.',
+                  style: TriplyType.caption.copyWith(
+                    color: TriplyColors.inkMuted,
+                  ),
+                ),
+              ],
+              if (_results.isNotEmpty)
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _results.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(color: TriplyColors.divider, height: 1),
+                    itemBuilder: (context, index) {
+                      final account = _results[index];
+                      final name = _displayName(account);
+                      final userId = account['user_id']?.toString();
+                      final busy = userId != null && _busyUserId == userId;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          backgroundColor: TriplyColors.canvas,
+                          backgroundImage:
+                              (account['avatar_url']?.toString().isNotEmpty ??
+                                  false)
+                              ? NetworkImage(account['avatar_url'].toString())
+                              : null,
+                          child:
+                              (account['avatar_url']?.toString().isNotEmpty ??
+                                  false)
+                              ? null
+                              : Text(_initials(name)),
+                        ),
+                        title: Text(name, style: TriplyType.body),
+                        trailing: TextButton(
+                          onPressed: busy ? null : () => _invite(account),
+                          child: busy
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Invite'),
+                        ),
+                      );
+                    },
+                  ),
+                )
+              else
+                const SizedBox(height: 12),
+              Divider(color: TriplyColors.divider),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Pending invitations', style: TriplyType.title),
+                  ),
+                  Text(
+                    '${pending.length}',
+                    style: TriplyType.label.copyWith(
+                      color: TriplyColors.inkMuted,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh invitations',
+                    onPressed: _loadingInvitations ? null : _refreshInvitations,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              if (_loadingInvitations && _invitations.isEmpty)
+                const Center(child: CircularProgressIndicator())
+              else if (pending.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No pending invitations.',
+                    style: TriplyType.caption.copyWith(
+                      color: TriplyColors.inkMuted,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final invitation in pending)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            invitation['invited_name']?.toString() ??
+                                'Triply member',
+                            style: TriplyType.body,
+                          ),
+                          subtitle: Text(
+                            'Expires ${groupExpiryLabel(invitation['expires_at'])}',
+                            style: TriplyType.caption.copyWith(
+                              color: TriplyColors.inkMuted,
+                            ),
+                          ),
+                          trailing: TextButton(
+                            onPressed:
+                                _revokingId ==
+                                    invitation['invitation_id']?.toString()
+                                ? null
+                                : () => _revoke(invitation),
+                            child:
+                                _revokingId ==
+                                    invitation['invitation_id']?.toString()
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('Revoke'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (past.isNotEmpty) ...[
+                TextButton.icon(
+                  onPressed: () => setState(() => _showPast = !_showPast),
+                  icon: Icon(_showPast ? Icons.expand_less : Icons.expand_more),
+                  label: Text('Previous invitations (${past.length})'),
+                ),
+                if (_showPast)
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final invitation in past)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              invitation['invited_name']?.toString() ??
+                                  'Triply member',
+                              style: TriplyType.body,
+                            ),
+                            subtitle: Text(
+                              (invitation['invitation_status'] ?? 'unknown')
+                                  .toString()
+                                  .toUpperCase(),
+                              style: TriplyType.caption.copyWith(
+                                color: TriplyColors.inkMuted,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            detail,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: TriplyColors.inkMuted),
-          ),
-          const SizedBox(height: 18),
-          FilledButton(onPressed: onTap, child: Text(action)),
-        ],
+        ),
       ),
     );
   }
-}
-
-class SupabaseUser {
-  static String get currentId => Supabase.instance.client.auth.currentUser!.id;
 }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,7 +13,7 @@ class GroupService {
   Future<List<Map<String, dynamic>>> getGroups() async {
     final result = await _client
         .from('groups')
-        .select('id,name,description,owner_id,created_at')
+        .select('id,name,description,owner_id,created_at,image_path')
         .order('created_at', ascending: false);
 
     return List<Map<String, dynamic>>.from(result);
@@ -43,6 +44,84 @@ class GroupService {
       params: {'p_group_id': groupId},
     );
     return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<List<Map<String, dynamic>>> searchTriplyAccounts(
+    String groupId,
+    String query,
+  ) async {
+    final result = await _client.rpc(
+      'search_triply_accounts',
+      params: {'p_group_id': groupId, 'p_query': query.trim()},
+    );
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<void> inviteTriplyAccount(String groupId, String userId) async {
+    await _client.rpc(
+      'invite_triply_account',
+      params: {'p_group_id': groupId, 'p_user_id': userId},
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getMyInvitations() async {
+    final result = await _client.rpc('list_my_group_invitations');
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<void> acceptTriplyInvitation(String invitationId) async {
+    await _client.rpc(
+      'accept_triply_group_invitation',
+      params: {'p_invitation_id': invitationId},
+    );
+  }
+
+  Future<void> declineTriplyInvitation(String invitationId) async {
+    await _client.rpc(
+      'decline_triply_group_invitation',
+      params: {'p_invitation_id': invitationId},
+    );
+  }
+
+  Future<void> setGroupImagePath(String groupId, String? path) async {
+    await _client.rpc(
+      'set_group_image_path',
+      params: {'p_group_id': groupId, 'p_image_path': path},
+    );
+  }
+
+  Future<String> uploadGroupPhoto(
+    String groupId,
+    List<int> bytes,
+    String extension,
+    String contentType,
+  ) async {
+    final path = '$groupId/group.$extension';
+    await _client.storage
+        .from('group-photos')
+        .uploadBinary(
+          path,
+          Uint8List.fromList(bytes),
+          fileOptions: FileOptions(upsert: true, contentType: contentType),
+        );
+    try {
+      await setGroupImagePath(groupId, path);
+    } catch (_) {
+      await _client.storage.from('group-photos').remove([path]);
+      rethrow;
+    }
+    return path;
+  }
+
+  Future<void> removeGroupPhoto(String groupId, String? oldPath) async {
+    await setGroupImagePath(groupId, null);
+    if (oldPath != null && oldPath.isNotEmpty) {
+      await _client.storage.from('group-photos').remove([oldPath]);
+    }
+  }
+
+  Future<String> getGroupPhotoUrl(String path) {
+    return _client.storage.from('group-photos').createSignedUrl(path, 3600);
   }
 
   String _generateToken() {
@@ -127,6 +206,63 @@ class GroupService {
   Future<void> leaveGroup(String groupId) async {
     final userId = _client.auth.currentUser!.id;
     await removeMember(groupId, userId);
+  }
+
+  Future<Map<String, dynamic>> getMyPrivateProfile() async {
+    final result = await _client.rpc('get_my_private_profile');
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> saveMyPrivateProfile({
+    required String? dateOfBirth,
+    required String? bloodGroup,
+    required List<String> allergies,
+    required String? medicalNotes,
+    required List<Map<String, dynamic>> emergencyContacts,
+    required List<Map<String, dynamic>> identityDocuments,
+  }) async {
+    await _client.rpc(
+      'save_my_private_profile',
+      params: {
+        'p_date_of_birth': dateOfBirth,
+        'p_blood_group': bloodGroup,
+        'p_allergies': allergies,
+        'p_medical_notes': medicalNotes,
+        'p_emergency_contacts': emergencyContacts,
+        'p_identity_documents': identityDocuments,
+      },
+    );
+  }
+
+  Future<void> setProfileSharing(
+    String groupId,
+    String field,
+    bool shared,
+  ) async {
+    await _client.rpc(
+      'set_my_group_profile_sharing',
+      params: {'p_group_id': groupId, 'p_field_key': field, 'p_shared': shared},
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getGroupMemberProfiles(
+    String groupId,
+  ) async {
+    final result = await _client.rpc(
+      'get_group_member_profiles',
+      params: {'p_group_id': groupId},
+    );
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<Set<String>> getMyGroupProfileSharing(String groupId) async {
+    final result = await _client.rpc(
+      'get_my_group_profile_sharing',
+      params: {'p_group_id': groupId},
+    );
+    return List<Map<String, dynamic>>.from(result)
+        .map((row) => row['field_key'].toString())
+        .toSet();
   }
 
   Future<void> transferOwnership(String groupId, String newOwnerId) async {
