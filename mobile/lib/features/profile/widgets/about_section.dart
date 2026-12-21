@@ -81,6 +81,13 @@ class _AboutSectionState extends State<AboutSection> {
           ),
           const Divider(),
           _linkRow(
+            Icons.delete_outline_rounded,
+            'Account deletion policy',
+            TriplyConfig.deletionPolicyUri,
+            'How to request account and data deletion',
+          ),
+          const Divider(),
+          _linkRow(
             Icons.support_agent_rounded,
             'Contact support',
             support,

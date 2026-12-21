@@ -38,6 +38,9 @@ abstract final class TriplyConfig {
   static const String termsOfServiceUrl = String.fromEnvironment(
     'TRIPLY_TERMS_URL',
   );
+  static const String deletionPolicyUrl = String.fromEnvironment(
+    'TRIPLY_DELETION_URL',
+  );
   static const String supportUrl = String.fromEnvironment('TRIPLY_SUPPORT_URL');
   static const String supportEmail = String.fromEnvironment(
     'TRIPLY_SUPPORT_EMAIL',
@@ -57,6 +60,7 @@ abstract final class TriplyConfig {
 
   static Uri? get privacyPolicyUri => webLink(privacyPolicyUrl);
   static Uri? get termsOfServiceUri => webLink(termsOfServiceUrl);
+  static Uri? get deletionPolicyUri => webLink(deletionPolicyUrl);
 
   /// Support page if configured, otherwise a mailto: link, otherwise null.
   static Uri? get supportUri {
