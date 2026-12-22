@@ -7,6 +7,7 @@ from app.core.auth import get_current_user
 from app.core.config import settings
 from app.flights import router as flights_router
 from app.notifications import router as notifications_router
+from app.support import router as support_router
 from app.tickets import router as tickets_router
 from app.trains import router as trains_router
 
@@ -16,6 +17,7 @@ app.include_router(trains_router)
 app.include_router(flights_router)
 app.include_router(account_router)
 app.include_router(notifications_router)
+app.include_router(support_router)
 
 
 @app.get("/health")
