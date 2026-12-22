@@ -31,6 +31,121 @@ void main() {
       expect(result.extractionMethod, 'ocr');
     });
 
+    test('exposes status and warnings without changing the ticket', () {
+      final result = parseTicketResponse(
+        200,
+        jsonEncode({
+          'status': 'partial',
+          'warnings': ['carrier_code_corrected_from_ocr', 7],
+          'ticket': {'transport_type': 'flight'},
+        }),
+      );
+
+      expect(result.isPartial, isTrue);
+      expect(result.foundNoTicket, isFalse);
+      expect(result.warnings, ['carrier_code_corrected_from_ocr']);
+      expect(result.ticket['transport_type'], 'flight');
+    });
+
+    test('no_ticket_found with ticket null and tickets [] is accepted', () {
+      final result = parseTicketResponse(
+        200,
+        jsonEncode({
+          'status': 'no_ticket_found',
+          'ticket': null,
+          'tickets': [],
+          'extracted_text': 'hello',
+        }),
+      );
+
+      expect(result.foundNoTicket, isTrue);
+      expect(result.isPartial, isFalse);
+      expect(result.ticket, isEmpty);
+      expect(result.extractedText, 'hello');
+    });
+
+    test('no_ticket_found with an all-null ticket object is accepted', () {
+      final result = parseTicketResponse(
+        200,
+        jsonEncode({
+          'status': 'no_ticket_found',
+          'ticket': {'transport_type': 'unknown', 'origin': null},
+          'tickets': [],
+        }),
+      );
+
+      expect(result.foundNoTicket, isTrue);
+      expect(result.ticket['origin'], isNull);
+    });
+
+    test('no_ticket_found rejects non-null non-map ticket values', () {
+      for (final ticket in ['text', 5, ['invalid']]) {
+        expect(
+          () => parseTicketResponse(
+            200,
+            jsonEncode({
+              'status': 'no_ticket_found',
+              'ticket': ticket,
+              'tickets': [],
+            }),
+          ),
+          throwsA(isA<TicketUploadException>()),
+        );
+      }
+    });
+
+    test('a parsed response keeps its ticket and is not flagged', () {
+      final result = parseTicketResponse(
+        200,
+        jsonEncode({
+          'status': 'parsed',
+          'ticket': {'transport_type': 'flight', 'service_number': '6E 2134'},
+          'tickets': [
+            {'transport_type': 'flight'},
+          ],
+        }),
+      );
+
+      expect(result.status, 'parsed');
+      expect(result.foundNoTicket, isFalse);
+      expect(result.isPartial, isFalse);
+      expect(result.ticket['service_number'], '6E 2134');
+    });
+
+    test('parsed or partial without a usable ticket is rejected', () {
+      for (final status in ['parsed', 'partial', null]) {
+        for (final ticket in [null, <String, dynamic>{}, 'text', 5]) {
+          final error = failure(
+            200,
+            jsonEncode({
+              if (status != null) 'status': status,
+              'ticket': ticket,
+              'tickets': [],
+            }),
+          );
+          expect(error.kind, TicketUploadErrorKind.invalidResponse);
+        }
+      }
+    });
+
+    test('a response with no ticket key at all is rejected', () {
+      final error = failure(200, jsonEncode({'status': 'parsed'}));
+      expect(error.kind, TicketUploadErrorKind.invalidResponse);
+    });
+
+    test('an older backend without status is treated as before', () {
+      final result = parseTicketResponse(
+        200,
+        jsonEncode({
+          'ticket': {'transport_type': 'bus'},
+        }),
+      );
+
+      expect(result.status, isNull);
+      expect(result.foundNoTicket, isFalse);
+      expect(result.isPartial, isFalse);
+    });
+
     test('tolerates a missing or non-text extracted_text', () {
       final result = parseTicketResponse(
         200,

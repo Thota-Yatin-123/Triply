@@ -64,6 +64,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
   double? _progress;
   TicketUploadException? _uploadError;
   PlatformFile? _pickedFile;
+  Uint8List? _ticketBytes;
   TicketUploadService? _uploadService;
 
   // Review flow.
@@ -277,12 +278,25 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
         );
       }
 
+      // Nothing was found: do not build a draft from an empty ticket.
+      if (response.foundNoTicket) {
+        _showUploadError(
+          const TicketUploadException(
+            TicketUploadErrorKind.unreadable,
+            'No ticket details could be read from this file. '
+            'Try a clearer copy, or enter the trip details manually.',
+          ),
+        );
+        return;
+      }
+
       _sweep.stop();
       setState(() {
         _hasResult = true;
         _isBarcode = false;
         _result = null;
         _fileName = picked.name;
+        _ticketBytes = bytes;
         _draft = TicketDraft.fromApi(response.ticket);
         _draftId++;
         _errors = {};
@@ -371,14 +385,18 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
       return;
     }
 
+    final ticketBytes = _ticketBytes;
+    final originalName = _fileName;
+
     setState(() {
       _isSaving = true;
       _errors = {};
     });
 
+    String? insertedTripId;
+    String? uploadedPath;
+
     try {
-      // The same ticket must never become two trips, whether it was saved
-      // before or the button was tapped twice.
       var existing = client.from('trips').select('user_id');
       for (final entry in draft.duplicateFilter(user.id).entries) {
         existing = existing.eq(entry.key, entry.value);
@@ -386,6 +404,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
       final duplicates = await existing
           .limit(1)
           .timeout(const Duration(seconds: 20));
+
       if (duplicates.isNotEmpty) {
         if (!mounted) return;
         context.feedback.warning(
@@ -396,20 +415,77 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
         return;
       }
 
-      await client
+      final inserted = await client
           .from('trips')
           .insert(draft.toTripRow(userId: user.id, now: DateTime.now()))
+          .select('id')
+          .single()
           .timeout(const Duration(seconds: 20));
+
+      insertedTripId = inserted['id'].toString();
+
+      if (ticketBytes != null && originalName != null) {
+        final extension = originalName.contains('.')
+            ? originalName.split('.').last.toLowerCase()
+            : '';
+
+        final contentType = switch (extension) {
+          'pdf' => 'application/pdf',
+          'jpg' || 'jpeg' => 'image/jpeg',
+          'png' => 'image/png',
+          _ => throw StateError('Unsupported ticket attachment type.'),
+        };
+
+        final storagePath = '${user.id}/$insertedTripId/original.$extension';
+
+        await client.storage
+            .from('trip-tickets')
+            .uploadBinary(
+              storagePath,
+              ticketBytes,
+              fileOptions: FileOptions(contentType: contentType, upsert: false),
+            )
+            .timeout(const Duration(seconds: 60));
+
+        uploadedPath = storagePath;
+
+        await client
+            .from('trips')
+            .update({
+              'ticket_file_path': storagePath,
+              'ticket_file_name': originalName,
+              'ticket_file_type': contentType,
+            })
+            .eq('id', insertedTripId)
+            .eq('user_id', user.id)
+            .timeout(const Duration(seconds: 20));
+      }
 
       if (!mounted) return;
       context.feedback.success(
-        'Your trip has been saved.',
+        ticketBytes == null
+            ? 'Your trip has been saved.'
+            : 'Your trip and original ticket have been saved.',
         title: 'Trip added',
       );
       Navigator.of(context).pop(true);
     } catch (error) {
+      if (insertedTripId != null) {
+        try {
+          if (uploadedPath != null) {
+            await client.storage.from('trip-tickets').remove([uploadedPath]);
+          }
+          await client
+              .from('trips')
+              .delete()
+              .eq('id', insertedTripId)
+              .eq('user_id', user.id);
+        } catch (cleanupError) {
+          debugPrint('Ticket save cleanup failed: $cleanupError');
+        }
+      }
+
       if (!mounted) return;
-      // The draft is untouched, so nothing the user typed is lost.
       context.feedback.error(_saveErrorMessage(error), title: 'Trip not saved');
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -452,6 +528,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
       _stage = _Stage.idle;
       _uploadError = null;
       _pickedFile = null;
+      _ticketBytes = null;
       _progress = null;
     });
   }
@@ -522,7 +599,7 @@ class _TicketScannerScreenState extends State<TicketScannerScreen>
                   duration: TriplyMotion.of(context, TriplyMotion.quick),
                   layoutBuilder: (current, previous) => Stack(
                     alignment: Alignment.topCenter,
-                    children: [...previous, if (current != null) current],
+                    children: [...previous, ?current],
                   ),
                   child: _hasResult ? _buildResult() : _buildUpload(),
                 ),

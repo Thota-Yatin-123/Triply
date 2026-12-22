@@ -44,6 +44,8 @@ class ParsedTicketResponse {
     required this.ticket,
     required this.extractedText,
     this.extractionMethod,
+    this.status,
+    this.warnings = const [],
   });
 
   /// The backend's `ticket` object.
@@ -54,6 +56,20 @@ class ParsedTicketResponse {
 
   /// "text", "ocr" or "mixed".
   final String? extractionMethod;
+
+  /// "parsed", "partial" or "no_ticket_found". Null when talking to an older
+  /// backend that does not send it; the ticket is then treated as before.
+  final String? status;
+
+  /// Machine-readable parser warnings. Never shown verbatim; diagnostics only.
+  final List<String> warnings;
+
+  /// The parser found no journey; [ticket] is then empty and must not be
+  /// turned into a draft.
+  bool get foundNoTicket => status == 'no_ticket_found';
+
+  /// Some journey fields could not be read and need the user's review.
+  bool get isPartial => status == 'partial';
 }
 
 /// Turns an HTTP status and body into a [ParsedTicketResponse], or throws a
@@ -79,8 +95,16 @@ ParsedTicketResponse parseTicketResponse(int statusCode, String body) {
     );
   }
 
+  final status = decoded['status'];
+  final noTicket = status == 'no_ticket_found';
+
+  // Normal (parsed / partial / older-backend) responses must carry a ticket
+  // object. A "no ticket found" response may send null, {} or an all-null
+  // object: there is nothing to review, so it is normalised to an empty map.
   final ticket = decoded['ticket'];
-  if (ticket is! Map || ticket.isEmpty) {
+  if (noTicket
+      ? (ticket != null && ticket is! Map)
+      : (ticket is! Map || ticket.isEmpty)) {
     throw const TicketUploadException(
       TicketUploadErrorKind.invalidResponse,
       'The server did not return any ticket details. Please try again.',
@@ -89,10 +113,13 @@ ParsedTicketResponse parseTicketResponse(int statusCode, String body) {
 
   final text = decoded['extracted_text'];
   final method = decoded['extraction_method'];
+  final warnings = decoded['warnings'];
   return ParsedTicketResponse(
-    ticket: Map<String, dynamic>.from(ticket),
+    ticket: ticket is Map ? Map<String, dynamic>.from(ticket) : const {},
     extractedText: text is String ? text : '',
     extractionMethod: method is String ? method : null,
+    status: status is String ? status : null,
+    warnings: warnings is List ? warnings.whereType<String>().toList() : const [],
   );
 }
 
