@@ -40,82 +40,191 @@ Validator = Callable[[str], str | None]
 
 LABELS: dict[str, tuple[str, ...]] = {
     "passenger": (
-        "Passenger Name", "Name of Passenger", "Passenger", "Traveller Name",
-        "Traveler Name", "Traveller", "Traveler", "PAX Name", "PAX",
-        "Customer Name", "Guest Name", "Name",
+        "Passenger Name",
+        "Name of Passenger",
+        "Passenger",
+        "Traveller Name",
+        "Traveler Name",
+        "Traveller",
+        "Traveler",
+        "PAX Name",
+        "PAX",
+        "Customer Name",
+        "Guest Name",
+        "Name",
     ),
     "operator": (
-        "Airline Name", "Airline", "Operated By", "Operating Carrier",
-        "Carrier", "Railway", "Train Operator", "Bus Operator",
-        "Operator Name", "Operator",
+        "Airline Name",
+        "Airline",
+        "Operated By",
+        "Operating Carrier",
+        "Carrier",
+        "Railway",
+        "Train Operator",
+        "Bus Operator",
+        "Operator Name",
+        "Operator",
     ),
     "flight_number": (
-        "Flight Number", "Flight No.", "Flight No", "Flight #", "Flight",
-        "Flt No.", "Flt No", "Flt",
+        "Flight Number",
+        "Flight No.",
+        "Flight No",
+        "Flight #",
+        "Flight",
+        "Flt No.",
+        "Flt No",
+        "Flt",
     ),
     "train_number": (
-        "Train Number", "Train No.", "Train No", "Train #",
+        "Train Number",
+        "Train No.",
+        "Train No",
+        "Train #",
     ),
     "train_number_and_name": (
-        "Train No./Name", "Train No. / Name", "Train No/Name",
-        "Train No & Name", "Train No. & Name", "Train Number/Name",
-        "Train Details", "Train",
+        "Train No./Name",
+        "Train No. / Name",
+        "Train No/Name",
+        "Train No & Name",
+        "Train No. & Name",
+        "Train Number/Name",
+        "Train Details",
+        "Train",
     ),
     "bus_number": (
-        "Bus Number", "Bus No.", "Bus No", "Bus Service No", "Service Number",
-        "Service No.", "Service No", "Trip Number", "Trip No", "Vehicle Number",
+        "Bus Number",
+        "Bus No.",
+        "Bus No",
+        "Bus Service No",
+        "Service Number",
+        "Service No.",
+        "Service No",
+        "Trip Number",
+        "Trip No",
+        "Vehicle Number",
         "Vehicle No",
     ),
     "origin": (
-        "Departure Airport", "Departure Station", "Departing From", "Booked From",
-        "Departs From", "Depart From", "Source Station", "Origin Station",
-        "From Station", "From City", "Source", "Origin", "From",
+        "Departure Airport",
+        "Departure Station",
+        "Departing From",
+        "Booked From",
+        "Departs From",
+        "Depart From",
+        "Source Station",
+        "Origin Station",
+        "From Station",
+        "From City",
+        "Source",
+        "Origin",
+        "From",
     ),
     "boarding_place": (
-        "Boarding Station", "Boarding Point", "Boarding Place", "Boarding At",
-        "Boarding From", "Board At", "Pick-up Point", "Pickup Point",
+        "Boarding Station",
+        "Boarding Point",
+        "Boarding Place",
+        "Boarding At",
+        "Boarding From",
+        "Board At",
+        "Pick-up Point",
+        "Pickup Point",
     ),
     "destination": (
-        "Arrival Airport", "Arrival Station", "Arriving At", "Arrives At",
-        "Arrive At", "Destination Station", "Destination", "To Station",
-        "To City", "Reservation Upto", "Reserved Upto", "To",
+        "Arrival Airport",
+        "Arrival Station",
+        "Arriving At",
+        "Arrives At",
+        "Arrive At",
+        "Destination Station",
+        "Destination",
+        "To Station",
+        "To City",
+        "Reservation Upto",
+        "Reserved Upto",
+        "To",
     ),
     "dropping_place": (
-        "Dropping Point", "Drop Point", "Dropping At", "Drop At",
-        "Drop-off Point", "Drop Off Point", "Dropoff Point", "Drop Off",
+        "Dropping Point",
+        "Drop Point",
+        "Dropping At",
+        "Drop At",
+        "Drop-off Point",
+        "Drop Off Point",
+        "Dropoff Point",
+        "Drop Off",
     ),
     "departure_datetime": (
-        "Departure Date and Time", "Departure Date & Time",
-        "Scheduled Departure", "Departure Time", "Departure", "Departs",
-        "Departing", "Dep Time", "Dep", "STD", "ETD",
+        "Departure Date and Time",
+        "Departure Date & Time",
+        "Scheduled Departure",
+        "Departure Time",
+        "Departure",
+        "Departs",
+        "Departing",
+        "Dep Time",
+        "Dep",
+        "STD",
+        "ETD",
     ),
     "date": (
-        "Date of Journey", "Journey Date", "Date of Departure",
-        "Departure Date", "Date of Travel", "Travel Date", "Flight Date",
-        "Boarding Date", "Date",
+        "Date of Journey",
+        "Journey Date",
+        "Date of Departure",
+        "Departure Date",
+        "Date of Travel",
+        "Travel Date",
+        "Flight Date",
+        "Boarding Date",
+        "Date",
     ),
     "time": (
-        "Departure Time", "Dep Time", "Travel Time", "Time of Departure",
+        "Departure Time",
+        "Dep Time",
+        "Travel Time",
+        "Time of Departure",
     ),
     "boarding_time": ("Boarding Time", "Boarding Starts", "Boarding", "Boards"),
     "booking_reference": (
-        "Booking Reference", "Booking Ref.", "Booking Ref", "Booking ID",
-        "Booking Id", "Booking Code", "Booking Number", "Booking No.",
-        "Booking No", "PNR Number", "PNR No.", "PNR No", "PNR",
-        "Confirmation Number", "Confirmation No", "Confirmation Code",
-        "Reservation Number", "Reservation Code", "Reservation No",
+        "Booking Reference",
+        "Booking Ref.",
+        "Booking Ref",
+        "Booking ID",
+        "Booking Id",
+        "Booking Code",
+        "Booking Number",
+        "Booking No.",
+        "Booking No",
+        "PNR Number",
+        "PNR No.",
+        "PNR No",
+        "PNR",
+        "Confirmation Number",
+        "Confirmation No",
+        "Confirmation Code",
+        "Reservation Number",
+        "Reservation Code",
+        "Reservation No",
         "Record Locator",
     ),
     # Only meaningful as a booking reference on bus tickets (on a flight it is
     # the 13-digit e-ticket number, which is not the PNR).
     "bus_reference": ("Ticket Number", "Ticket No.", "Ticket No", "Ticket ID", "TIN"),
     "seat": (
-        "Seat Number", "Seat Numbers", "Seat No.", "Seat No", "Seat(s)",
-        "Seats", "Seat",
+        "Seat Number",
+        "Seat Numbers",
+        "Seat No.",
+        "Seat No",
+        "Seat(s)",
+        "Seats",
+        "Seat",
     ),
     "train_name": ("Train Name",),
     "travel_class": (
-        "Travel Class", "Class of Travel", "Cabin Class", "Cabin", "Class",
+        "Travel Class",
+        "Class of Travel",
+        "Cabin Class",
+        "Cabin",
+        "Class",
     ),
     "coach": ("Coach Number", "Coach No.", "Coach No", "Coach"),
     "berth": ("Berth Number", "Berth No.", "Berth No", "Berth"),
@@ -126,27 +235,75 @@ LABELS: dict[str, tuple[str, ...]] = {
 # Labels that never hold a value we extract but whose presence tells us that
 # the next line is *not* the value of the label before it.
 _EXTRA_LABELS: tuple[str, ...] = (
-    "Arrival", "Arrives", "Arrival Time", "Arr Time", "Arr", "Sequence", "Seq",
-    "Baggage", "Check-in Baggage", "Cabin Baggage", "Status", "Booking Status",
-    "Quota", "Fare", "Total Fare", "Amount", "Gender", "Age", "Sex", "Duration",
-    "Distance", "Ticket Type", "Issued On", "Date of Issue", "Booked On",
-    "Payment", "Transaction ID", "Frequent Flyer", "Fare Basis", "Meal",
-    "Bus Type", "Coach Type", "Passengers", "Contact", "Mobile", "Phone",
-    "Email", "Terminal", "Gate", "Zone", "Group", "Mode",
+    "Arrival",
+    "Arrives",
+    "Arrival Time",
+    "Arr Time",
+    "Arr",
+    "Sequence",
+    "Seq",
+    "Baggage",
+    "Check-in Baggage",
+    "Cabin Baggage",
+    "Status",
+    "Booking Status",
+    "Quota",
+    "Fare",
+    "Total Fare",
+    "Amount",
+    "Gender",
+    "Age",
+    "Sex",
+    "Duration",
+    "Distance",
+    "Ticket Type",
+    "Issued On",
+    "Date of Issue",
+    "Booked On",
+    "Payment",
+    "Transaction ID",
+    "Frequent Flyer",
+    "Fare Basis",
+    "Meal",
+    "Bus Type",
+    "Coach Type",
+    "Passengers",
+    "Contact",
+    "Mobile",
+    "Phone",
+    "Email",
+    "Terminal",
+    "Gate",
+    "Zone",
+    "Group",
+    "Mode",
 )
 
 _ALL_LABELS: tuple[str, ...] = tuple(
-    sorted({label for labels in LABELS.values() for label in labels}
-           | set(_EXTRA_LABELS))
+    sorted(
+        {label for labels in LABELS.values() for label in labels} | set(_EXTRA_LABELS)
+    )
 )
 _ALL_LABELS_LOWER = frozenset(
     re.sub(r"\s+", " ", label).lower().rstrip(".") for label in _ALL_LABELS
 )
 
-_JUNK_VALUES = frozenset({
-    "-", "--", "n/a", "na", "nil", "null", "none", "not available",
-    "not applicable", "tbd", "tba", "unknown",
-})
+_JUNK_VALUES = frozenset(
+    {
+        "-",
+        "--",
+        "n/a",
+        "na",
+        "nil",
+        "null",
+        "none",
+        "not available",
+        "not applicable",
+        "tbd",
+        "tba",
+        "unknown",
+    }
+)
 
 # Labels too generic to trust when nothing says the text is a ticket.
 _AMBIGUOUS_LABELS = frozenset({"name", "date", "class", "dep", "std", "etd", "pax"})
@@ -166,9 +323,7 @@ def _labels(key: str, transport: str) -> tuple[str, ...]:
 # --------------------------------------------------------------------------
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_ARROWS = re.compile(
-    r"[ \t]*(?:-->|->|=>|→|⟶|➔|➜|➝|➞|➡|⇒|✈|»|›)[ \t]*"
-)
+_ARROWS = re.compile(r"[ \t]*(?:-->|->|=>|→|⟶|➔|➜|➝|➞|➡|⇒|✈|»|›)[ \t]*")
 
 
 def _normalize(text: str) -> list[str]:
@@ -213,14 +368,10 @@ def _after_label(line: str, pattern: re.Pattern[str]) -> tuple[str, bool] | None
     match = pattern.match(line)
     if match is None:
         return None
-    tail = line[match.end():]
+    tail = line[match.end() :]
     rest = tail.lstrip(_LABEL_TAIL_STRIP)
     between = tail[: len(tail) - len(rest)]
-    explicit = (
-        not rest
-        or any(char in between for char in ":#-–—")
-        or len(between) >= 2
-    )
+    explicit = not rest or any(char in between for char in ":#-–—") or len(between) >= 2
     return re.sub(r"\s+", " ", rest).strip(), explicit
 
 
@@ -247,8 +398,10 @@ def _expand_columns(lines: list[str]) -> list[str]:
     index = 0
     while index < len(lines):
         cells = re.split(r"\s{2,}", lines[index])
-        if len(cells) >= 2 and index + 1 < len(lines) and all(
-            _is_exact_label(cell) for cell in cells
+        if (
+            len(cells) >= 2
+            and index + 1 < len(lines)
+            and all(_is_exact_label(cell) for cell in cells)
         ):
             values = re.split(r"\s{2,}", lines[index + 1])
             if len(values) == len(cells):
@@ -271,9 +424,10 @@ def _split_packed(lines: list[str]) -> list[str]:
     result: list[str] = []
     for line in lines:
         segments = [part for part in re.split(r"\s{2,}", line) if part]
-        if len(segments) >= 2 and sum(
-            1 for part in segments if _starts_with_label(part)
-        ) >= 2:
+        if (
+            len(segments) >= 2
+            and sum(1 for part in segments if _starts_with_label(part)) >= 2
+        ):
             result.extend(segments)
         else:
             result.append(line)
@@ -363,8 +517,18 @@ _MONTH = (
     r"dec(?:ember)?)"
 )
 _MONTH_NUMBERS = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
 }
 
 _DATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -383,7 +547,8 @@ _DATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "named",
         re.compile(
-            r"(?<![\d])(?P<d>\d{1,2})(?:st|nd|rd|th)?[\s\-./,]*" + _MONTH
+            r"(?<![\d])(?P<d>\d{1,2})(?:st|nd|rd|th)?[\s\-./,]*"
+            + _MONTH
             + r"[a-z]*\.?[\s\-./,]*(?P<y>20\d{2})(?!\d)",
             re.IGNORECASE,
         ),
@@ -391,7 +556,8 @@ _DATE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "named2",
         re.compile(
-            r"(?<![\d])(?P<d>\d{1,2})(?:st|nd|rd|th)?[\-./]?" + _MONTH
+            r"(?<![\d])(?P<d>\d{1,2})(?:st|nd|rd|th)?[\-./]?"
+            + _MONTH
             + r"[a-z]*[\-./]?(?P<y>\d{2})(?![\d:A-Za-z])",
             re.IGNORECASE,
         ),
@@ -539,9 +705,7 @@ def _unique_document_date(lines: list[str]) -> tuple[date, str] | None:
     return only[0], only[1]
 
 
-def _resolve_departure(
-    lines: list[str], transport: str
-) -> dict[str, str | None]:
+def _resolve_departure(lines: list[str], transport: str) -> dict[str, str | None]:
     combined = _find(lines, _labels("departure_datetime", transport), _v_date_or_time)
     date_value = _find(
         lines, _labels("date", transport), _v_date_early, loose=True
@@ -649,12 +813,38 @@ def _bus_number(value: str) -> str | None:
     return None
 
 
-_NAME_STOPWORDS = frozenset({
-    "name", "passenger", "passengers", "male", "female", "age", "gender",
-    "seat", "status", "coach", "berth", "quota", "class", "pnr", "details",
-    "traveller", "traveler", "pax", "adult", "child", "infant", "number",
-    "boarding", "pass", "ticket", "flight", "train", "bus",
-})
+_NAME_STOPWORDS = frozenset(
+    {
+        "name",
+        "passenger",
+        "passengers",
+        "male",
+        "female",
+        "age",
+        "gender",
+        "seat",
+        "status",
+        "coach",
+        "berth",
+        "quota",
+        "class",
+        "pnr",
+        "details",
+        "traveller",
+        "traveler",
+        "pax",
+        "adult",
+        "child",
+        "infant",
+        "number",
+        "boarding",
+        "pass",
+        "ticket",
+        "flight",
+        "train",
+        "bus",
+    }
+)
 _TITLES = ("MR", "MRS", "MS", "MISS", "MSTR", "MASTER", "DR", "PROF")
 
 
@@ -686,10 +876,24 @@ def _passenger(value: str) -> str | None:
     return cleaned.strip()
 
 
-_REFERENCE_STOPWORDS = frozenset({
-    "confirmed", "booking", "reference", "enquiry", "check", "online", "policy",
-    "terms", "details", "status", "number", "please", "update", "updates",
-})
+_REFERENCE_STOPWORDS = frozenset(
+    {
+        "confirmed",
+        "booking",
+        "reference",
+        "enquiry",
+        "check",
+        "online",
+        "policy",
+        "terms",
+        "details",
+        "status",
+        "number",
+        "please",
+        "update",
+        "updates",
+    }
+)
 
 
 def _booking_reference(value: str) -> str | None:
@@ -702,6 +906,25 @@ def _booking_reference(value: str) -> str | None:
     if token.lower() in _NAME_STOPWORDS | _REFERENCE_STOPWORDS:
         return None
     return token.upper()
+
+
+def _train_booking_reference(value: str) -> str | None:
+    cleaned = _clean(value)
+    return cleaned if cleaned and re.fullmatch(r"\d{10}", cleaned) else None
+
+
+def _irctc_pnr(lines: list[str]) -> str | None:
+    pattern = _label_re(_labels("train_number_and_name", TRAIN))
+    for index, line in enumerate(lines):
+        if _after_label(line, pattern) is None:
+            continue
+        for candidate in lines[index + 1 : index + 4]:
+            if _starts_with_label(candidate):
+                break
+            value = _train_booking_reference(candidate)
+            if value:
+                return value
+    return None
 
 
 def _seat(value: str) -> str | None:
@@ -822,13 +1045,17 @@ def _split_place(value: str, transport: str) -> tuple[str | None, str | None]:
 
     if transport in (FLIGHT, UNKNOWN):
         match = re.match(r"^(.+?)\s+([A-Z]{3})$", text)
-        if match and match.group(2) in AIRPORT_CITIES and _looks_like_place(
-            match.group(1)
+        if (
+            match
+            and match.group(2) in AIRPORT_CITIES
+            and _looks_like_place(match.group(1))
         ):
             return _clean(match.group(1)), match.group(2)
         match = re.match(r"^([A-Z]{3})\s+(.+)$", text)
-        if match and match.group(1) in AIRPORT_CITIES and _looks_like_place(
-            match.group(2)
+        if (
+            match
+            and match.group(1) in AIRPORT_CITIES
+            and _looks_like_place(match.group(2))
         ):
             return _clean(match.group(2)), match.group(1)
 
@@ -864,6 +1091,27 @@ def _place_from_labels(
                 name = follow_name
                 break
     return name, code
+
+
+def _irctc_destination(
+    lines: list[str], origin_code: str | None
+) -> tuple[str | None, str | None]:
+    origin_index = -1
+    if origin_code:
+        for index, line in enumerate(lines):
+            match = _PAREN_CODE.search(line)
+            if match and match.group(1) == origin_code:
+                origin_index = index
+                break
+
+    for line in lines[origin_index + 1 :]:
+        match = _PAREN_CODE.search(line)
+        if not match or not re.fullmatch(r"[A-Z]{3}", match.group(1)):
+            continue
+        name, code = _split_place(line, TRAIN)
+        if name and code and code != origin_code:
+            return name, code
+    return None, None
 
 
 _ROUTE_ARROW = re.compile(r"^(?P<o>[^>]{2,60}?)\s*->\s*(?P<d>.{2,60})$")
@@ -1002,17 +1250,36 @@ _BOOKING_STATUS = re.compile(
     r"(?:\s*/\s*(?P<type>SIDE LOWER|SIDE UPPER|LOWER|MIDDLE|UPPER|WINDOW|AISLE))?",
 )
 _IRCTC_PASSENGER_ROW = re.compile(
-    r"^\s*\d{1,2}[.)]?\s+(?P<name>[A-Za-z][A-Za-z .'\-]{1,40}?)\s+\d{1,3}\s+"
-    r"(?:Male|Female|M|F|Other|Transgender|T)\b",
+    r"^\s*\d{1,2}[.)]?\s+(?P<name>[A-Za-z][A-Za-z .'-]{1,40})"
+    r"(?:\s+\d{1,3}\s+(?:Male|Female|M|F|Other|Transgender|T))?"
+    r"(?:\s+(?:CNF|CONF|RAC|RLWL|GNWL|PQWL|RSWL|WL|CAN)\s*/.*)?\s*$",
+    re.IGNORECASE,
 )
 
 FIELDS: tuple[str, ...] = (
-    "transport_type", "passenger", "operator", "service_number",
-    "origin", "origin_code", "destination", "destination_code",
-    "boarding_point", "dropping_point",
-    "departure", "departure_date", "departure_time", "departure_text",
-    "booking_reference", "seat", "train_name", "travel_class",
-    "coach", "berth", "gate", "terminal", "boarding_time",
+    "transport_type",
+    "passenger",
+    "operator",
+    "service_number",
+    "origin",
+    "origin_code",
+    "destination",
+    "destination_code",
+    "boarding_point",
+    "dropping_point",
+    "departure",
+    "departure_date",
+    "departure_time",
+    "departure_text",
+    "booking_reference",
+    "seat",
+    "train_name",
+    "travel_class",
+    "coach",
+    "berth",
+    "gate",
+    "terminal",
+    "boarding_time",
 )
 
 
@@ -1116,10 +1383,10 @@ def parse_ticket(text: str) -> dict[str, Any]:
 
     if not (origin_name or origin_code) and (boarding_name or boarding_code):
         origin_name, origin_code = boarding_name, boarding_code
-    if not (destination_name or destination_code) and (
-        dropping_name or dropping_code
-    ):
+    if not (destination_name or destination_code) and (dropping_name or dropping_code):
         destination_name, destination_code = dropping_name, dropping_code
+    if transport == TRAIN and not (destination_name or destination_code):
+        destination_name, destination_code = _irctc_destination(lines, origin_code)
 
     if transport in (FLIGHT, UNKNOWN):
         if origin_code and not origin_name:
@@ -1157,9 +1424,14 @@ def parse_ticket(text: str) -> dict[str, Any]:
     result.update(_resolve_departure(lines, transport))
 
     # --- booking reference ----------------------------------------------
-    booking = _find(
-        lines, _labels("booking_reference", transport), _booking_reference, loose=True
+    booking_validator = (
+        _train_booking_reference if transport == TRAIN else _booking_reference
     )
+    booking = _find(
+        lines, _labels("booking_reference", transport), booking_validator, loose=True
+    )
+    if booking is None and transport == TRAIN:
+        booking = _irctc_pnr(lines)
     if booking is None and transport in (BUS, UNKNOWN):
         booking = _find(lines, _labels("bus_reference", transport), _booking_reference)
     result["booking_reference"] = booking

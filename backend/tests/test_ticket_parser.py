@@ -64,7 +64,6 @@ def test_bus_ticket():
     assert result["seat"] == "U12"
 
 
-
 def test_realistic_irctc_ticket():
     result = parse_ticket("""
     INDIAN RAILWAYS
@@ -93,7 +92,6 @@ def test_realistic_irctc_ticket():
     assert result["departure"] == "2026-12-22T22:30:00"
     assert result["coach"] == "B2"
     assert result["berth"] == "35"
-
 
 
 def test_indigo_confirmation():
@@ -222,3 +220,43 @@ def test_passenger_and_booking_reference_variations():
 
     assert result["passenger"] == "Alex Morgan Smith"
     assert result["booking_reference"] == "AB12CD"
+
+
+def test_irctc_ticket_with_split_station_and_passenger_rows():
+    result = parse_ticket("""
+    MY TICKET
+    Electronic Reservation Slip (ERS) Normal User
+    Booked from
+    KATPADI JN. (KPD)
+    Start Date* 19-Dec-2026
+    PNR
+    KATPADI JN. (KPD)
+    Departure* 08:55 19-Dec-2026
+    Train No./Name
+    4955363335
+    12028/SHATABDI EXP
+    Quota
+    GENERAL (GN)
+    Passenger Details
+    # Name
+    1. SAMPLE PASSENGER
+    Distance
+    130 KM
+    MGR CHENNAI CTL (MAS)
+    Arrival* 11:00 19-Dec-2026
+    Class
+    EXECUTIVE CLASS
+    (EC)
+    """)
+
+    assert result["transport_type"] == "train"
+    assert result["origin_code"] == "KPD"
+    assert result["destination"] == "MGR CHENNAI CTL"
+    assert result["destination_code"] == "MAS"
+    assert result["passenger"] == "SAMPLE PASSENGER"
+    assert result["booking_reference"] == "4955363335"
+    assert result["service_number"] == "12028"
+    assert result["train_name"] == "SHATABDI EXP"
+    assert result["booking_reference"] == "4955363335"
+    assert result["service_number"] == "12028"
+    assert result["train_name"] == "SHATABDI EXP"

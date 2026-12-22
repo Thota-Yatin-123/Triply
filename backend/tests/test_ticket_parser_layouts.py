@@ -512,9 +512,7 @@ def test_time_formats(value, expected):
 
 
 def test_impossible_dates_are_rejected():
-    result = parse_ticket(
-        "FLIGHT TICKET\nFlight: EX 204\nDeparture Date: 31/02/2026"
-    )
+    result = parse_ticket("FLIGHT TICKET\nFlight: EX 204\nDeparture Date: 31/02/2026")
 
     assert result["departure"] is None
 
