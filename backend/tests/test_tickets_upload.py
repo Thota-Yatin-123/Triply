@@ -31,8 +31,8 @@ TICKET_TEXT = (
 
 
 @pytest.fixture(autouse=True)
-def mock_vision_ocr(monkeypatch):
-    """Mock Google Vision for upload endpoint tests."""
+def mock_ocr_provider(monkeypatch):
+    """Mock the OCR provider for upload endpoint tests."""
     monkeypatch.setattr(
         tickets,
         "extract_document_text",

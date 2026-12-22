@@ -10,7 +10,6 @@ class Settings(BaseSettings):
     railradar_api_key: str | None = None
     oag_flight_info_api_key: str | None = None
     firebase_service_account_path: str | None = None
-    google_cloud_vision_api_key: str | None = None
     ocr_space_api_key: str | None = None
     model_config = SettingsConfigDict(
         env_file=".env",

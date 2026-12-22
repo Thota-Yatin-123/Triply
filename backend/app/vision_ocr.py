@@ -1,6 +1,5 @@
 """Multi-provider document OCR with automatic fallback."""
 
-import base64
 import logging
 from typing import Any
 
@@ -13,7 +12,6 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 OCR_SPACE_URL = "https://api.ocr.space/parse/image"
-VISION_API_URL = "https://vision.googleapis.com/v1/images:annotate"
 OCR_SPACE_MAX_BYTES = 1_000_000
 
 
@@ -79,56 +77,12 @@ def _ocr_space(image_bytes: bytes) -> str:
     ).strip()
 
 
-def _google_vision(image_bytes: bytes) -> str:
-    api_key = settings.google_cloud_vision_api_key
-    if not api_key:
-        raise ValueError("Google Vision is not configured")
-
-    payload = {
-        "requests": [
-            {
-                "image": {
-                    "content": base64.b64encode(image_bytes).decode("ascii"),
-                },
-                "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
-            }
-        ]
-    }
-
-    response = httpx.post(
-        VISION_API_URL,
-        params={"key": api_key},
-        json=payload,
-        timeout=httpx.Timeout(30.0, connect=10.0),
-    )
-    response.raise_for_status()
-
-    data: Any = response.json()
-    responses = data.get("responses") if isinstance(data, dict) else None
-
-    if not isinstance(responses, list) or not responses:
-        raise ValueError("Google Vision returned an invalid response")
-
-    result = responses[0]
-    if not isinstance(result, dict) or result.get("error"):
-        raise ValueError("Google Vision could not process the image")
-
-    annotation = result.get("fullTextAnnotation") or {}
-    if not isinstance(annotation, dict):
-        return ""
-
-    return str(annotation.get("text") or "").strip()
-
-
 def extract_document_text(image_bytes: bytes) -> str:
     """Try configured OCR providers in priority order."""
     providers = []
 
     if settings.ocr_space_api_key:
         providers.append(("OCR.space", _ocr_space))
-
-    if settings.google_cloud_vision_api_key:
-        providers.append(("Google Vision", _google_vision))
 
     if not providers:
         raise HTTPException(
