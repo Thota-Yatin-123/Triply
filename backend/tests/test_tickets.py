@@ -1,11 +1,30 @@
-
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.auth import get_current_user
 from app.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def mock_vision_ocr(monkeypatch):
+    """Keep ticket extraction tests independent of Google's live API."""
+    monkeypatch.setattr(
+        "app.tickets.extract_document_text",
+        lambda image_bytes: (
+            "FLIGHT BOOKING CONFIRMATION\\n"
+            "Passenger Name: Alex Morgan\\n"
+            "Flight Number: EX 204\\n"
+            "From: Chennai\\n"
+            "To: Mumbai\\n"
+            "Departure Date: 22 Dec 2026\\n"
+            "Departure Time: 09:30\\n"
+            "Booking Reference: ABC123"
+        ),
+    )
+
 
 app.dependency_overrides[get_current_user] = lambda: {
     "id": "test-user",

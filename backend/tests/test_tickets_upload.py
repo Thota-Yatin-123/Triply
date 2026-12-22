@@ -30,6 +30,16 @@ TICKET_TEXT = (
 )
 
 
+@pytest.fixture(autouse=True)
+def mock_vision_ocr(monkeypatch):
+    """Mock Google Vision for upload endpoint tests."""
+    monkeypatch.setattr(
+        tickets,
+        "extract_document_text",
+        lambda image_bytes: TICKET_TEXT,
+    )
+
+
 def ticket_image(fmt: str) -> bytes:
     document = pymupdf.open()
     page = document.new_page()
@@ -149,7 +159,12 @@ def test_password_protected_pdf_is_rejected():
     assert "Password" in response.json()["detail"]
 
 
-def test_blank_page_gives_a_clear_no_text_error():
+def test_blank_page_gives_a_clear_no_text_error(monkeypatch):
+    monkeypatch.setattr(
+        tickets,
+        "extract_document_text",
+        lambda image_bytes: "",
+    )
     document = pymupdf.open()
     document.new_page()
     blank = document.tobytes()
@@ -162,15 +177,20 @@ def test_blank_page_gives_a_clear_no_text_error():
 
 
 def test_ocr_failure_returns_503_with_guidance(monkeypatch):
-    def boom(*args, **kwargs):
-        raise RuntimeError("tesseract missing")
+    from fastapi import HTTPException
 
-    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", boom)
+    def boom(*args, **kwargs):
+        raise HTTPException(
+            status_code=503,
+            detail="Google Vision OCR is temporarily unavailable.",
+        )
+
+    monkeypatch.setattr(tickets, "extract_document_text", boom)
 
     response = post("/tickets/parse/image", ticket_image("png"))
 
     assert response.status_code == 503
-    assert "Tesseract" in response.json()["detail"]
+    assert "Google Vision" in response.json()["detail"]
 
 
 def test_raw_ticket_text_is_not_printed(capsys):
