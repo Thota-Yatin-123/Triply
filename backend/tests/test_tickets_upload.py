@@ -182,7 +182,7 @@ def test_ocr_failure_returns_503_with_guidance(monkeypatch):
     def boom(*args, **kwargs):
         raise HTTPException(
             status_code=503,
-            detail="Google Vision OCR is temporarily unavailable.",
+            detail="All configured OCR providers are temporarily unavailable.",
         )
 
     monkeypatch.setattr(tickets, "extract_document_text", boom)
@@ -190,7 +190,7 @@ def test_ocr_failure_returns_503_with_guidance(monkeypatch):
     response = post("/tickets/parse/image", ticket_image("png"))
 
     assert response.status_code == 503
-    assert "Google Vision" in response.json()["detail"]
+    assert "OCR providers" in response.json()["detail"]
 
 
 def test_raw_ticket_text_is_not_printed(capsys):

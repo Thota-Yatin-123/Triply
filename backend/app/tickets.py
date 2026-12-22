@@ -138,7 +138,7 @@ def _extract_pdf_bytes(content: bytes) -> dict[str, Any]:
                     )
 
                 try:
-                    # Render the scanned page and send it to Google Vision.
+                    # Render the page and use the configured OCR provider fallback.
                     pixmap = page.get_pixmap(dpi=200, alpha=False)
                     page_text = extract_document_text(pixmap.tobytes("png")).strip()
                     ocr_pages.append(page_index + 1)
