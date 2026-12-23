@@ -53,8 +53,11 @@ def _latest_status(details: Any) -> dict[str, Any]:
 def _airport(data: Any) -> dict[str, Any]:
     data = data if isinstance(data, dict) else {}
     airport = data.get("airport") or {}
+    city = data.get("city") or {}
     return {
         "code": airport.get("iata"),
+        "name": airport.get("name"),
+        "cityName": city.get("name") if isinstance(city, dict) else None,
         "icao": airport.get("icao"),
         "country": (data.get("country") or {}).get("code"),
         "scheduledTerminal": data.get("terminal"),
