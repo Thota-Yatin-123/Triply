@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_feedback.dart';
 import '../../core/common/triply_feedback.dart';
+import '../../core/auth/google_sign_in_service.dart';
 import '../../main.dart' show authRedirectUrl, supabase;
 import '../../core/theme/triply_tokens.dart';
 import '../../core/common/triply_backdrop.dart';
@@ -31,7 +32,6 @@ class _AuthScreenState extends State<AuthScreen> {
 
   AuthMode _mode = AuthMode.signIn;
   bool _busy = false;
-  bool _googleInitialized = false;
 
   // Field errors only start live-updating after the first submit attempt.
   bool _submitted = false;
@@ -176,16 +176,10 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _busy = true);
 
     try {
-      const webClientId =
-          '364519128255-urjnvfrtdo2t4vb50rbs134fi0j46boq.apps.googleusercontent.com';
       const scopes = ['email', 'profile'];
 
       final googleSignIn = GoogleSignIn.instance;
-
-      if (!_googleInitialized) {
-        await googleSignIn.initialize(serverClientId: webClientId);
-        _googleInitialized = true;
-      }
+      await TriplyGoogleSignIn.ensureInitialized();
 
       final googleUser = await googleSignIn.authenticate();
 
@@ -308,8 +302,9 @@ class _AuthScreenState extends State<AuthScreen> {
                                       ],
                                       autovalidateMode: _autovalidate,
                                       validator: (value) {
-                                        if (_mode != AuthMode.signUp)
+                                        if (_mode != AuthMode.signUp) {
                                           return null;
+                                        }
                                         if (value == null ||
                                             value.trim().isEmpty) {
                                           return 'Enter first name';
@@ -331,8 +326,9 @@ class _AuthScreenState extends State<AuthScreen> {
                                       ],
                                       autovalidateMode: _autovalidate,
                                       validator: (value) {
-                                        if (_mode != AuthMode.signUp)
+                                        if (_mode != AuthMode.signUp) {
                                           return null;
+                                        }
                                         if (value == null ||
                                             value.trim().isEmpty) {
                                           return 'Enter last name';

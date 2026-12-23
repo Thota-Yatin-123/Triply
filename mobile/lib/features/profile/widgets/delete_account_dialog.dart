@@ -81,6 +81,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               ),
               const SizedBox(height: TriplySpacing.sm),
               CheckboxListTile(
+                tileColor: Colors.transparent,
                 value: _understood,
                 onChanged: (v) => setState(() => _understood = v ?? false),
                 controlAffinity: ListTileControlAffinity.leading,

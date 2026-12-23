@@ -2,83 +2,152 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/triply_tokens.dart';
 import '../profile_identity.dart';
+import '../travel_stats.dart';
+import 'profile_common.dart';
 
-/// Avatar, name, email and sign-in provider, on a soft travel-themed card.
+/// Boarding pass: identity on top, travel stats on the stub.
 class ProfileHeader extends StatelessWidget {
-  const ProfileHeader({super.key, required this.identity});
+  const ProfileHeader({
+    super.key,
+    required this.identity,
+    required this.stats,
+    required this.isLoadingTrips,
+    required this.tripLoadError,
+    required this.onRetryTrips,
+    required this.isUpdatingPhoto,
+    required this.onPhotoTap,
+    required this.onEdit,
+  });
 
   final ProfileIdentity identity;
+  final TravelStats stats;
+  final bool isLoadingTrips;
+  final String? tripLoadError;
+  final VoidCallback? onRetryTrips;
+  final bool isUpdatingPhoto;
+  final VoidCallback onPhotoTap;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: TriplyRadii.cardRadius,
-        boxShadow: TriplyShadows.card,
-      ),
-      child: ClipRRect(
-        borderRadius: TriplyRadii.cardRadius,
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [TriplyColors.skyTint, TriplyColors.surface],
+    return ProfileCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [TriplyColors.skyTint, TriplyColors.surface],
+              ),
             ),
-          ),
-          child: Stack(
-            children: [
-              const Positioned.fill(
-                child: ExcludeSemantics(
-                  child: CustomPaint(painter: _FlightPathPainter()),
-                ),
-              ),
-              Positioned(
-                top: 13,
-                right: 23,
-                child: ExcludeSemantics(
-                  child: Transform.rotate(
-                    angle: 0.785,
-                    child: Icon(
-                      Icons.flight_rounded,
-                      size: 22,
-                      color: TriplyColors.skyDeep.withValues(alpha: 0.35),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
-                child: Column(
+            child: CustomPaint(
+              painter: const _FlightPathPainter(),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 8, 12),
+                child: Row(
                   children: [
-                    Center(child: _Avatar(identity: identity)),
-                    const SizedBox(height: TriplySpacing.md),
-                    Text(
-                      identity.displayName,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TriplyType.headline.copyWith(fontSize: 24),
+                    _Avatar(
+                      identity: identity,
+                      isUpdating: isUpdatingPhoto,
+                      onTap: onPhotoTap,
                     ),
-                    if (identity.email.isNotEmpty) ...[
-                      const SizedBox(height: TriplySpacing.xxs),
-                      Text(
-                        identity.email,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TriplyType.bodySm.copyWith(
-                          color: TriplyColors.inkMuted,
-                        ),
+                    const SizedBox(width: TriplySpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            identity.displayName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TriplyType.headline.copyWith(fontSize: 24),
+                          ),
+                          if (identity.email.isNotEmpty)
+                            Text(
+                              identity.email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TriplyType.bodySm.copyWith(
+                                color: TriplyColors.inkMuted,
+                              ),
+                            ),
+                        ],
                       ),
-                    ],
-                    const SizedBox(height: TriplySpacing.md),
-                    _ProviderChip(identity: identity),
+                    ),
+                    IconButton(
+                      onPressed: onEdit,
+                      tooltip: 'Edit personal details',
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
+          const SizedBox(
+            height: 18,
+            width: double.infinity,
+            child: CustomPaint(painter: _PerforationPainter()),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 18),
+            child: AnimatedSwitcher(
+              duration: TriplyMotion.of(context, TriplyMotion.quick),
+              child: _stub(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stub() {
+    if (tripLoadError != null && !isLoadingTrips) {
+      return Row(
+        key: const ValueKey('error'),
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: TriplySpacing.xs),
+              child: Text(tripLoadError!, style: TriplyType.caption),
+            ),
+          ),
+          if (onRetryTrips != null)
+            TextButton(onPressed: onRetryTrips, child: const Text('Retry')),
+        ],
+      );
+    }
+
+    return Row(
+      key: ValueKey(isLoadingTrips ? 'loading' : 'data'),
+      children: [
+        _stat('Trips', stats.total),
+        _stat('Flights', stats.flights),
+        _stat('Trains', stats.trains),
+        _stat('Buses', stats.buses),
+      ],
+    );
+  }
+
+  Widget _stat(String label, int value) {
+    final style = TriplyType.title.copyWith(
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+    );
+    return Expanded(
+      child: Semantics(
+        label: isLoadingTrips ? 'Loading $label' : '$value $label',
+        excludeSemantics: true,
+        child: Column(
+          children: [
+            Text(isLoadingTrips ? '–' : '$value', style: style),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, style: TriplyType.caption),
+            ),
+          ],
         ),
       ),
     );
@@ -86,144 +155,134 @@ class ProfileHeader extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.identity});
+  const _Avatar({
+    required this.identity,
+    required this.isUpdating,
+    required this.onTap,
+  });
 
   final ProfileIdentity identity;
-
-  static const double _size = 96;
+  final bool isUpdating;
+  final VoidCallback onTap;
 
   Widget _fallback() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [TriplyColors.skyTint, TriplyColors.sky],
-        ),
+    return ColoredBox(
+      color: TriplyColors.sky,
+      child: Center(
+        child: identity.initials.isEmpty
+            ? const Icon(Icons.person_rounded, color: TriplyColors.ink)
+            : Text(identity.initials, style: TriplyType.headline),
       ),
-      alignment: Alignment.center,
-      child: identity.initials.isEmpty
-          ? const Icon(Icons.person_rounded, size: 44, color: TriplyColors.ink)
-          : Text(
-              identity.initials,
-              style: TriplyType.display.copyWith(fontSize: 34, height: 1.1),
-            ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final url = identity.avatarUrl;
-
     return Semantics(
-      image: true,
-      label: 'Profile picture of ${identity.displayName}',
-      child: Container(
-        width: _size,
-        height: _size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: TriplyColors.surface,
-          border: Border.all(color: TriplyColors.surface, width: 4),
-          boxShadow: TriplyShadows.card,
-        ),
-        child: ClipOval(
-          child: url == null
-              ? _fallback()
-              : Image.network(
-                  url,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _fallback(),
-                  loadingBuilder: (_, child, progress) =>
-                      progress == null ? child : _fallback(),
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProviderChip extends StatelessWidget {
-  const _ProviderChip({required this.identity});
-
-  final ProfileIdentity identity;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: TriplyColors.surface.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(TriplyRadii.chip),
-        border: Border.all(color: TriplyColors.divider),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (identity.usesGoogle)
-            Image.asset(
-              'assets/branding/google_logo.png',
-              width: 18,
-              height: 18,
-            )
-          else
-            const Icon(
-              Icons.mail_outline_rounded,
-              size: 16,
-              color: TriplyColors.skyDeep,
-            ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              identity.providerChipLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TriplyType.caption.copyWith(
-                color: TriplyColors.ink,
-                fontWeight: FontWeight.w600,
+      button: true,
+      label: 'Change profile photo',
+      child: InkWell(
+        onTap: isUpdating ? null : onTap,
+        customBorder: const CircleBorder(),
+        child: Stack(
+          children: [
+            Container(
+              width: 76,
+              height: 76,
+              padding: const EdgeInsets.all(3),
+              decoration: const BoxDecoration(
+                color: TriplyColors.surface,
+                shape: BoxShape.circle,
+                boxShadow: TriplyShadows.card,
+              ),
+              child: ClipOval(
+                child: url == null
+                    ? _fallback()
+                    : Image.network(
+                        url,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => _fallback(),
+                        loadingBuilder: (_, child, progress) =>
+                            progress == null ? child : _fallback(),
+                      ),
               ),
             ),
-          ),
-        ],
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                width: 26,
+                height: 26,
+                padding: const EdgeInsets.all(5),
+                decoration: const BoxDecoration(
+                  color: TriplyColors.skyDeep,
+                  shape: BoxShape.circle,
+                ),
+                child: isUpdating
+                    ? const CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      )
+                    : const Icon(
+                        Icons.camera_alt_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Faint dashed flight path behind the header content.
+/// Dashed tear line with a notch cut into each edge.
+class _PerforationPainter extends CustomPainter {
+  const _PerforationPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final dash = Paint()
+      ..color = TriplyColors.outline
+      ..strokeWidth = 1.2;
+    for (var x = 18.0; x < size.width - 18; x += 11) {
+      canvas.drawLine(Offset(x, y), Offset(x + 5, y), dash);
+    }
+    final fill = Paint()..color = TriplyColors.canvas;
+    final edge = Paint()
+      ..color = TriplyColors.divider
+      ..style = PaintingStyle.stroke;
+    for (final x in [0.0, size.width]) {
+      canvas.drawCircle(Offset(x, y), 9, fill);
+      canvas.drawCircle(Offset(x, y), 9, edge);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Faint dashed flight path behind the identity.
 class _FlightPathPainter extends CustomPainter {
   const _FlightPathPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     final path = Path()
-      ..moveTo(-10, size.height * 0.62)
-      ..quadraticBezierTo(
-        size.width * 0.5,
-        -size.height * 0.05,
-        size.width - 34,
-        24,
-      );
-
+      ..moveTo(size.width * 0.35, size.height)
+      ..quadraticBezierTo(size.width * 0.7, 0, size.width - 20, 14);
     final paint = Paint()
-      ..color = TriplyColors.skyDeep.withValues(alpha: 0.2)
+      ..color = TriplyColors.skyDeep.withValues(alpha: 0.16)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-
+      ..strokeWidth = 1.4;
     for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + 6), paint);
-        distance += 13;
+      for (var d = 0.0; d < metric.length; d += 13) {
+        canvas.drawPath(metric.extractPath(d, d + 6), paint);
       }
     }
-
-    canvas.drawCircle(
-      Offset(size.width * 0.06, size.height * 0.6),
-      3.5,
-      Paint()..color = TriplyColors.skyDeep.withValues(alpha: 0.25),
-    );
   }
 
   @override
