@@ -66,6 +66,65 @@ def _airport(data: Any) -> dict[str, Any]:
     }
 
 
+AIRPORT_DATA_URL = "https://api.freeairportdb.com/v1/airports"
+AIRPORT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _lookup_airport(code: str) -> dict[str, Any]:
+    code = code.strip().upper()
+    if not code:
+        return {}
+
+    now = time.monotonic()
+
+    with CACHE_LOCK:
+        cached = AIRPORT_CACHE.get(code)
+        if cached and cached[0] > now:
+            return cached[1]
+
+    details: dict[str, Any] = {}
+
+    try:
+        response = httpx.get(
+            f"{AIRPORT_DATA_URL}/{code}",
+            headers={"Accept": "application/json"},
+            timeout=5,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        data = payload.get("data") if isinstance(payload, dict) else None
+
+        if isinstance(data, dict) and (
+            str(data.get("iata") or "").upper() == code
+            or str(data.get("icao") or "").upper() == code
+        ):
+            details = data
+
+    except (httpx.HTTPError, ValueError, TypeError):
+        pass
+
+    # Cache successful lookups for 30 days; failures for 5 minutes.
+    ttl = 30 * 24 * 60 * 60 if details else 5 * 60
+
+    with CACHE_LOCK:
+        AIRPORT_CACHE[code] = (now + ttl, details)
+
+    return details
+
+
+def _enrich_airport(airport: dict[str, Any]) -> None:
+    details = _lookup_airport(str(airport.get("code") or ""))
+
+    if not airport.get("name"):
+        airport["name"] = details.get("name")
+
+    if not airport.get("cityName"):
+        airport["cityName"] = details.get("municipality")
+
+    if not airport.get("country"):
+        airport["country"] = details.get("country_code")
+
+
 def _normalise(flight: dict[str, Any]) -> dict[str, Any]:
     departure = flight.get("departure") or {}
     arrival = flight.get("arrival") or {}
@@ -202,8 +261,16 @@ def get_flight(
         flights[0],
     )
 
+    normalised = _normalise(flight)
+    route = normalised.get("route") or {}
+
+    for endpoint in ("departure", "arrival"):
+        airport = route.get(endpoint)
+        if isinstance(airport, dict):
+            _enrich_airport(airport)
+
     result = {
-        "flight": _normalise(flight),
+        "flight": normalised,
         "source": "OAG",
         "cache": {"hit": False},
     }
