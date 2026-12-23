@@ -362,15 +362,32 @@ void main() {
       'coach',
       'boarding_point',
       'dropping_point',
+      'arrival_time',
+      'boarding_time',
+      'travel_class',
+      'reservation_status',
       'status',
     };
 
-    test('uses exactly the columns the trips table already has', () {
+    test('uses the supported trips table columns including ticket details', () {
       final row = TicketDraft.fromApi(airIndiaTicket())
           .toTripRow(userId: 'u1', now: now);
 
       expect(row.keys.toSet(), columns);
     });
+
+    test(
+      'preserves arrival, boarding time and class across trip restoration',
+      () {
+        final original = TicketDraft.fromApi(airIndiaTicket());
+        final saved = original.toTripRow(userId: 'u1', now: now);
+        final restored = TicketDraft.fromTripRow(saved);
+        final resaved = restored.toTripRow(userId: 'u1', now: now);
+        expect(resaved['arrival_time'], isNull);
+        expect(resaved['boarding_time'], '18:05');
+        expect(resaved['travel_class'], 'Economy');
+      },
+    );
 
     test('saves the values as currently edited, not as scanned', () {
       final draft = TicketDraft.fromApi(airIndiaTicket());
@@ -441,13 +458,13 @@ void main() {
       expect(row['from_code'], isNull);
     });
 
-    test('a past departure is saved as completed', () {
+    test('a past departure is saved as ongoing until explicitly completed', () {
       final ticket = airIndiaTicket()
         ..['departure_date'] = '2026-01-05'
         ..['departure_time'] = '08:00';
       final row = TicketDraft.fromApi(ticket).toTripRow(userId: 'u1', now: now);
 
-      expect(row['status'], 'completed');
+      expect(row['status'], 'ongoing');
     });
 
     test('refuses to build a row without a departure', () {

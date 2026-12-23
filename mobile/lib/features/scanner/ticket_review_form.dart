@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/triply_tokens.dart';
 import 'ticket_models.dart';
 
-/// The "Review your trip details" form.
+/// The editable ticket details.
 ///
 /// Shows only the fields that make sense for the ticket's transport, lets the
 /// user fix anything the scan got wrong (including the transport itself), and
@@ -93,6 +93,12 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
         minute: current?.minute ?? 0,
       ),
       helpText: 'Departure time',
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+          child: child!,
+        );
+      },
     );
     if (picked == null || !mounted) return;
     _draft.time = ClockTime(picked.hour, picked.minute);
@@ -118,33 +124,12 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSummaryNotice(),
-        const SizedBox(height: TriplySpacing.md),
+        const SizedBox(height: TriplySpacing.sm),
         _TransportPicker(selected: _draft.transport, onSelected: _setTransport),
-        const SizedBox(height: TriplySpacing.md),
-        _RouteSummary(draft: _draft),
         _SectionTitle(TicketSection.route.title),
         ..._routeFields(inSection(TicketSection.route)),
         const _SectionTitle('Schedule'),
-        _padded(
-          _pickerField(
-            controller: _dateController,
-            label: 'Departure date',
-            icon: Icons.calendar_today_outlined,
-            onTap: _pickDate,
-            error: widget.errors['date'],
-            helper: _dateHelper(),
-          ),
-        ),
-        _padded(
-          _pickerField(
-            controller: _timeController,
-            label: 'Departure time',
-            icon: Icons.schedule_rounded,
-            onTap: _pickTime,
-            error: widget.errors['time'],
-            helper: _draft.time == null ? 'Not found on your ticket' : null,
-          ),
-        ),
+        _padded(_scheduleFields()),
         ..._section(TicketSection.service, inSection(TicketSection.service)),
         ..._section(
           TicketSection.passenger,
@@ -152,11 +137,6 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
         ),
         if (extras.isNotEmpty) ...[
           const _SectionTitle('Also on your ticket'),
-          Text(
-            'For reference. These aren’t saved with the trip.',
-            style: TriplyType.caption,
-          ),
-          const SizedBox(height: TriplySpacing.xs),
           Wrap(
             spacing: TriplySpacing.xs,
             runSpacing: TriplySpacing.xs,
@@ -164,6 +144,49 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
           ),
         ],
       ],
+    );
+  }
+
+  /// Date and time share a row when there is room for both.
+  Widget _scheduleFields() {
+    final date = _pickerField(
+      controller: _dateController,
+      label: 'Departure date',
+      icon: Icons.calendar_today_outlined,
+      onTap: _pickDate,
+      error: widget.errors['date'],
+      helper: _dateHelper(),
+    );
+    final time = _pickerField(
+      controller: _timeController,
+      label: 'Departure time',
+      icon: Icons.schedule_rounded,
+      onTap: _pickTime,
+      error: widget.errors['time'],
+      helper: _draft.time == null ? 'Not found on your ticket' : null,
+    );
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 19;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (largeText || constraints.maxWidth < 360) {
+          return Column(
+            children: [
+              date,
+              const SizedBox(height: TriplySpacing.sm),
+              time,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 7, child: date),
+            const SizedBox(width: TriplySpacing.sm),
+            Expanded(flex: 5, child: time),
+          ],
+        );
+      },
     );
   }
 
@@ -182,17 +205,13 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
       return _Notice(
         colors: TriplyNoticePalette.success,
         icon: Icons.check_rounded,
-        text:
-            'We found ${_draft.foundCount} details on your ticket. '
-            'Check they’re right, then save.',
+        text: 'We found ${_draft.foundCount} details. Check they’re right.',
       );
     }
     return _Notice(
       colors: TriplyNoticePalette.warning,
       icon: Icons.edit_note_rounded,
-      text:
-          'We couldn’t find the ${_joinWords(missing)}. '
-          'Please add ${missing.length == 1 ? 'it' : 'them'} below.',
+      text: 'Please add the ${_joinWords(missing)}.',
     );
   }
 
@@ -231,12 +250,39 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
     return widgets;
   }
 
+  /// Short, related fields that sit side by side.
+  static const _pairs = {'carrier': 'service_number', 'coach': 'seat'};
+
   List<Widget> _section(TicketSection section, List<TicketFieldSpec> specs) {
     if (specs.isEmpty) return const [];
-    return [
-      _SectionTitle(section.title),
-      for (final spec in specs) _padded(_textField(spec)),
-    ];
+    final byKey = {for (final spec in specs) spec.key: spec};
+    final paired = <String>{};
+    final widgets = <Widget>[_SectionTitle(section.title)];
+
+    for (final spec in specs) {
+      if (paired.contains(spec.key)) continue;
+      // Large system text needs the full width.
+      final stacked = MediaQuery.textScalerOf(context).scale(16) > 19;
+      final partner = stacked ? null : byKey[_pairs[spec.key]];
+      if (partner == null) {
+        widgets.add(_padded(_textField(spec)));
+        continue;
+      }
+      paired.add(partner.key);
+      widgets.add(
+        _padded(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _textField(spec)),
+              const SizedBox(width: TriplySpacing.sm),
+              Expanded(child: _textField(partner)),
+            ],
+          ),
+        ),
+      );
+    }
+    return widgets;
   }
 
   Widget _padded(Widget child) => Padding(
@@ -269,7 +315,7 @@ class _TicketReviewFormState extends State<TicketReviewForm> {
         hintText: spec.hint,
         errorText: widget.errors[spec.key],
         helperText: missing ? 'Not found on your ticket' : null,
-        suffixIcon: const Icon(Icons.edit_outlined, size: TriplyIconSize.sm),
+        helperMaxLines: 2,
       ),
     );
   }
@@ -314,7 +360,7 @@ class _SectionTitle extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(
         top: TriplySpacing.md,
-        bottom: TriplySpacing.sm,
+        bottom: TriplySpacing.xs,
       ),
       child: Text(
         title,
@@ -365,176 +411,35 @@ class _TransportPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Ticket type', style: TriplyType.caption),
-        const SizedBox(height: TriplySpacing.xs),
-        Wrap(
-          spacing: TriplySpacing.xs,
-          runSpacing: TriplySpacing.xs,
-          children: [
-            for (final transport in TicketTransport.values)
-              ChoiceChip(
-                label: Text(transport.label),
-                selected: transport == selected,
-                showCheckmark: false,
-                selectedColor: TriplyColors.skyTint,
-                backgroundColor: TriplyColors.surface,
-                side: BorderSide(
-                  color: transport == selected
-                      ? TriplyColors.skyDeep
-                      : TriplyColors.outline,
-                ),
-                labelStyle: TriplyType.bodySm.copyWith(
-                  color: TriplyColors.navy,
-                  fontWeight: transport == selected
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                ),
-                onSelected: (_) => onSelected(transport),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// The trip at a glance: from → to, when, and who runs it. Updates live as
-/// the user edits the fields below.
-class _RouteSummary extends StatelessWidget {
-  const _RouteSummary({required this.draft});
-
-  final TicketDraft draft;
-
-  IconData get _icon => switch (draft.transport) {
-    TicketTransport.flight => Icons.flight_takeoff_rounded,
-    TicketTransport.train => Icons.train_outlined,
-    TicketTransport.bus => Icons.directions_bus_outlined,
-    TicketTransport.other => Icons.arrow_forward_rounded,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    String value(String key) => (draft.values[key] ?? '').trim();
-
-    final date = draft.date;
-    final time = draft.time;
-    final when = [
-      if (date != null) formatTicketDate(date),
-      if (time != null) time.format12(),
-    ].join(' · ');
-    final service = [
-      value('carrier'),
-      value('service_number'),
-    ].where((part) => part.isNotEmpty).join(' · ');
-
-    return Container(
-      padding: const EdgeInsets.all(TriplySpacing.md),
-      decoration: BoxDecoration(
-        color: TriplyColors.navy,
-        borderRadius: BorderRadius.circular(TriplyRadii.control + 4),
-        boxShadow: TriplyShadows.card,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Semantics(
+      label: 'Ticket type',
+      container: true,
+      child: Wrap(
+        spacing: TriplySpacing.xs,
+        runSpacing: TriplySpacing.xs,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _Endpoint(
-                  code: value('origin_code'),
-                  place: value('origin'),
-                  alignEnd: false,
-                ),
+          for (final transport in TicketTransport.values)
+            ChoiceChip(
+              label: Text(transport.label),
+              selected: transport == selected,
+              showCheckmark: false,
+              selectedColor: TriplyColors.skyTint,
+              backgroundColor: TriplyColors.surface,
+              side: BorderSide(
+                color: transport == selected
+                    ? TriplyColors.skyDeep
+                    : TriplyColors.outline,
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TriplySpacing.sm,
-                ),
-                child: Icon(_icon, color: TriplyColors.sky),
+              labelStyle: TriplyType.bodySm.copyWith(
+                color: TriplyColors.navy,
+                fontWeight: transport == selected
+                    ? FontWeight.w700
+                    : FontWeight.w500,
               ),
-              Expanded(
-                child: _Endpoint(
-                  code: value('destination_code'),
-                  place: value('destination'),
-                  alignEnd: true,
-                ),
-              ),
-            ],
-          ),
-          if (when.isNotEmpty || service.isNotEmpty) ...[
-            const SizedBox(height: TriplySpacing.sm),
-            Divider(color: Colors.white.withValues(alpha: 0.18), height: 1),
-            const SizedBox(height: TriplySpacing.sm),
-            if (when.isNotEmpty)
-              Text(
-                when,
-                style: TriplyType.bodySm.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            if (service.isNotEmpty)
-              Text(
-                service,
-                style: TriplyType.caption.copyWith(
-                  color: Colors.white.withValues(alpha: 0.78),
-                ),
-              ),
-          ],
+              onSelected: (_) => onSelected(transport),
+            ),
         ],
       ),
-    );
-  }
-}
-
-class _Endpoint extends StatelessWidget {
-  const _Endpoint({
-    required this.code,
-    required this.place,
-    required this.alignEnd,
-  });
-
-  final String code;
-  final String place;
-  final bool alignEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = code.isNotEmpty ? code : place;
-    final secondary = code.isNotEmpty ? place : '';
-    final align = alignEnd ? TextAlign.end : TextAlign.start;
-
-    return Column(
-      crossAxisAlignment: alignEnd
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      children: [
-        Text(
-          primary.isEmpty ? 'Not set' : primary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: align,
-          style: TriplyType.headline.copyWith(
-            color: primary.isEmpty
-                ? Colors.white.withValues(alpha: 0.5)
-                : Colors.white,
-            fontSize: primary.length > 8 ? 18 : 26,
-          ),
-        ),
-        if (secondary.isNotEmpty)
-          Text(
-            secondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: align,
-            style: TriplyType.caption.copyWith(
-              color: Colors.white.withValues(alpha: 0.78),
-            ),
-          ),
-      ],
     );
   }
 }

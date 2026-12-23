@@ -225,6 +225,10 @@ class TicketDraft {
       'booking_reference': row['booking_reference'],
       'coach': row['coach'],
       'seat': row['seat'],
+      'arrival_time': row['arrival_time'],
+      'boarding_time': row['boarding_time'],
+      'travel_class': row['travel_class'],
+      'reservation_status': row['reservation_status'],
       'departure': row['departure'] is DateTime
           ? (row['departure'] as DateTime).toIso8601String()
           : row['departure'],
@@ -265,8 +269,6 @@ class TicketDraft {
       }
     }
 
-    final boardingClock = ClockTime.tryParse(ticket['boarding_time']);
-
     return TicketDraft(
       transport: transport,
       values: {
@@ -288,8 +290,10 @@ class TicketDraft {
       extraValues: {
         'gate': text('gate'),
         'terminal': text('terminal'),
-        'boarding_time': boardingClock?.format12() ?? '',
+        'boarding_time': text('boarding_time'),
+        'arrival_time': text('arrival_time'),
         'travel_class': text('travel_class'),
+        'reservation_status': text('reservation_status'),
       },
       departureHint: date == null ? ticketText(ticket['departure_text']) : null,
     );
@@ -412,7 +416,11 @@ class TicketDraft {
   List<TicketExtra> get extras {
     String? extra(String key) {
       final value = (_extraValues[key] ?? '').trim();
-      return value.isEmpty ? null : value;
+      if (value.isEmpty) return null;
+      if (key == 'boarding_time' || key == 'arrival_time') {
+        return ClockTime.tryParse(value)?.format12() ?? value;
+      }
+      return value;
     }
 
     final flight = transport == TicketTransport.flight;
@@ -426,8 +434,12 @@ class TicketDraft {
       add('Terminal', extra('terminal'));
       add('Gate', extra('gate'));
       add('Boarding', extra('boarding_time'));
+      add('Arrival', extra('arrival_time'));
     }
     if (!bus) add('Class', extra('travel_class'));
+    if (transport == TicketTransport.train) {
+      add('Reservation status', extra('reservation_status'));
+    }
     return result;
   }
 
@@ -489,6 +501,11 @@ class TicketDraft {
       return text.isEmpty ? null : text;
     }
 
+    String? nullableExtra(String key) {
+      final text = (_extraValues[key] ?? '').trim();
+      return text.isEmpty ? null : text;
+    }
+
     final flight = transport == TicketTransport.flight;
     final train = transport == TicketTransport.train;
 
@@ -508,7 +525,11 @@ class TicketDraft {
       'coach': train ? nullable('coach') : null,
       'boarding_point': flight ? null : nullable('boarding_point'),
       'dropping_point': flight ? null : nullable('dropping_point'),
-      'status': departure.isAfter(now) ? 'upcoming' : 'completed',
+      'arrival_time': nullableExtra('arrival_time'),
+      'boarding_time': nullableExtra('boarding_time'),
+      'travel_class': nullableExtra('travel_class'),
+      'reservation_status': nullableExtra('reservation_status'),
+      'status': departure.isAfter(now) ? 'upcoming' : 'ongoing',
     };
   }
 
