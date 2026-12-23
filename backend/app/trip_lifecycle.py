@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -11,6 +12,7 @@ from app.flights import OAG_URL, _latest_status
 router = APIRouter(prefix="/internal/trips", tags=["trip-lifecycle"])
 
 TIMEOUT = 25
+logger = logging.getLogger(__name__)
 
 
 def _headers() -> dict[str, str]:
@@ -327,6 +329,10 @@ def lifecycle_check(
         completed = complete_arrived_trips()
         return {**arrivals, **completed}
     except (httpx.HTTPError, RuntimeError) as error:
+        logger.exception(
+            "Trip lifecycle update failed (%s).",
+            type(error).__name__,
+        )
         raise HTTPException(
             status_code=502,
             detail="Trip lifecycle update failed.",
