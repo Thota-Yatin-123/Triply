@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/triply_tokens.dart';
 import 'group_member_profile_screen.dart';
 import 'group_service.dart';
+import 'group_trip_views.dart';
 import 'group_widgets.dart';
 
 // ===========================================================================
@@ -26,6 +27,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
   List<Map<String, dynamic>> _incomingInvitations = [];
   bool _loading = true;
   String? _error;
+  String? _respondingId;
 
   @override
   void initState() {
@@ -68,7 +70,10 @@ class _GroupsScreenState extends State<GroupsScreen> {
     Map<String, dynamic> invitation,
     bool accept,
   ) async {
+    if (_respondingId != null) return;
     final id = invitation['invitation_id'].toString();
+    final groupName = invitation['group_name']?.toString();
+    setState(() => _respondingId = id);
     try {
       if (accept) {
         await _service.acceptTriplyInvitation(id);
@@ -79,7 +84,11 @@ class _GroupsScreenState extends State<GroupsScreen> {
       if (mounted) {
         showGroupSnack(
           context,
-          accept ? 'You joined the group' : 'Invitation declined',
+          accept
+              ? (groupName == null
+                    ? 'You joined the group'
+                    : 'You joined $groupName')
+              : 'Invitation declined',
         );
       }
     } catch (e) {
@@ -90,6 +99,8 @@ class _GroupsScreenState extends State<GroupsScreen> {
           error: true,
         );
       }
+    } finally {
+      if (mounted) setState(() => _respondingId = null);
     }
   }
 
@@ -103,61 +114,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
           subtitle: 'Invitations sent to your Triply account.',
           trailing: GroupChip(label: '${_incomingInvitations.length}'),
         ),
-        GroupSurface(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (var i = 0; i < _incomingInvitations.length; i++) ...[
-                if (i > 0) const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _incomingInvitations[i]['group_name']?.toString() ??
-                            'Triply group',
-                        style: TriplyType.title,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Invited by ${_incomingInvitations[i]['invited_by_name'] ?? 'a group member'}',
-                        style: TriplyType.bodySm.copyWith(
-                          color: TriplyColors.inkMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: () => _respondToIncoming(
-                                _incomingInvitations[i],
-                                true,
-                              ),
-                              child: const Text('Accept'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => _respondToIncoming(
-                                _incomingInvitations[i],
-                                false,
-                              ),
-                              child: const Text('Decline'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+        for (final invitation in _incomingInvitations)
+          Padding(
+            padding: const EdgeInsets.only(bottom: TriplySpacing.sm),
+            child: _IncomingInvitationCard(
+              invitation: invitation,
+              busy: _respondingId == invitation['invitation_id'].toString(),
+              disabled: _respondingId != null,
+              onRespond: (accept) => _respondToIncoming(invitation, accept),
+            ),
           ),
-        ),
-        const SizedBox(height: TriplySpacing.lg),
+        const SizedBox(height: TriplySpacing.md),
       ],
     );
   }
@@ -318,57 +285,150 @@ class _GroupCard extends StatelessWidget {
     final name = group['name'].toString();
     final description = group['description']?.toString() ?? '';
     final created = formatGroupDate(group['created_at']);
+    final subtitle = description.isNotEmpty
+        ? description
+        : (created.isNotEmpty ? 'Created $created' : 'Private group');
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      onTap: onTap,
+      label: isOwner
+          ? '$name, you own this group. $subtitle'
+          : '$name. $subtitle',
+      child: GroupSurface(
+        raised: true,
+        onTap: onTap,
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            GroupAvatar(
+              name: name,
+              seed: group['id'].toString(),
+              imagePath: group['image_path']?.toString(),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TriplyType.title,
+                        ),
+                      ),
+                      if (isOwner) ...[
+                        const SizedBox(width: 8),
+                        const RoleChip(role: 'owner'),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TriplyType.bodySm.copyWith(
+                      color: TriplyColors.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: TriplyColors.inkFaint,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One invitation sent to the signed-in account.
+class _IncomingInvitationCard extends StatelessWidget {
+  const _IncomingInvitationCard({
+    required this.invitation,
+    required this.busy,
+    required this.disabled,
+    required this.onRespond,
+  });
+
+  final Map<String, dynamic> invitation;
+  final bool busy;
+  final bool disabled;
+  final ValueChanged<bool> onRespond;
+
+  @override
+  Widget build(BuildContext context) {
+    final groupName = invitation['group_name']?.toString() ?? 'Triply group';
+    final inviter =
+        invitation['invited_by_name']?.toString() ?? 'a group member';
 
     return GroupSurface(
       raised: true,
-      onTap: onTap,
-      padding: const EdgeInsets.all(16),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GroupAvatar(
-            name: name,
-            seed: group['id'].toString(),
-            imagePath: group['image_path']?.toString(),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              GroupAvatar(
+                name: groupName,
+                seed: invitation['invitation_id'].toString(),
+                size: 44,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TriplyType.title,
+                    Text(
+                      groupName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TriplyType.title,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Invited by $inviter',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TriplyType.bodySm.copyWith(
+                        color: TriplyColors.inkMuted,
                       ),
                     ),
-                    if (isOwner) ...[
-                      const SizedBox(width: 8),
-                      const RoleChip(role: 'owner'),
-                    ],
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  description.isNotEmpty
-                      ? description
-                      : (created.isNotEmpty
-                            ? 'Created $created'
-                            : 'Private group'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TriplyType.bodySm.copyWith(
-                    color: TriplyColors.inkMuted,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          const Icon(Icons.chevron_right_rounded, color: TriplyColors.inkFaint),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: disabled ? null : () => onRespond(false),
+                  child: const Text('Decline'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: disabled ? null : () => onRespond(true),
+                  child: busy
+                      ? const GroupInlineSpinner(size: 20)
+                      : const Text('Accept'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -395,9 +455,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   );
   List<Map<String, dynamic>> _members = [];
   List<Map<String, dynamic>> _invitations = [];
+  List<Map<String, dynamic>> _sharedTrips = [];
+  bool _loadingGroupTrips = false;
+  String? _groupTripsError;
+
+  final _privacy = GroupPrivacyController();
   bool _loading = true;
   String? _error;
   int _selectedTab = 0;
+
+  /// The Privacy tab is built the first time it is opened and then kept alive,
+  /// so unsaved edits survive a visit to another tab.
+  bool _privacyVisited = false;
 
   String get _groupId => _group['id'].toString();
   String get _groupName => _group['name'].toString();
@@ -413,18 +482,61 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   bool get _isAdmin => _myRole == 'owner' || _myRole == 'admin';
   bool get _isOwner => _myRole == 'owner';
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  int get _pendingInviteCount =>
+      _invitations.where((row) => row['invitation_status'] == 'pending').length;
+
+  void _onPrivacyChanged() {
+    if (mounted) setState(() {});
   }
 
   bool _isAdminFor(List<Map<String, dynamic>> members) {
-    final member = members.where(
-      (m) => m['user_id'].toString() == _currentUserId,
+    final current = members.where(
+      (member) => member['user_id'].toString() == _currentUserId,
     );
-    return member.isNotEmpty &&
-        ['owner', 'admin'].contains(member.first['role']);
+    if (current.isEmpty) return false;
+    final role = current.first['role'].toString();
+    return role == 'owner' || role == 'admin';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _privacy.addListener(_onPrivacyChanged);
+    _load();
+    _loadGroupTrips();
+  }
+
+  @override
+  void dispose() {
+    _privacy.removeListener(_onPrivacyChanged);
+    _privacy.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadGroupTrips() async {
+    if (mounted) {
+      setState(() {
+        _loadingGroupTrips = true;
+        _groupTripsError = null;
+      });
+    }
+
+    try {
+      final sharedTrips = await _service.getGroupSharedTrips(_groupId);
+
+      if (!mounted) return;
+      setState(() {
+        _sharedTrips = sharedTrips;
+        _groupTripsError = null;
+        _loadingGroupTrips = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _groupTripsError = groupErrorText(error);
+        _loadingGroupTrips = false;
+      });
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -459,13 +571,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   // -------------------------------------------------------------------------
 
   Future<void> _invite() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: TriplyColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    await showGroupSheet<void>(
+      context,
       builder: (_) => _GroupInvitationManager(
         service: _service,
         groupId: _groupId,
@@ -520,6 +627,41 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           error: true,
         );
       }
+    }
+  }
+
+  /// Owners tap the avatar: with no photo yet it opens the gallery, otherwise
+  /// it offers to change or remove the current one.
+  Future<void> _photoOptions() async {
+    if (!_isOwner) return;
+    final hasPhoto = _group['image_path']?.toString().isNotEmpty ?? false;
+    if (!hasPhoto) {
+      await _pickGroupPhoto();
+      return;
+    }
+    final action = await showGroupActionSheet(
+      context,
+      title: 'Group photo',
+      actions: const [
+        GroupAction(
+          value: 'change',
+          icon: Icons.photo_library_outlined,
+          label: 'Choose a new photo',
+        ),
+        GroupAction(
+          value: 'remove',
+          icon: Icons.delete_outline_rounded,
+          label: 'Remove photo',
+          description: 'The group goes back to its initial.',
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted) return;
+    if (action == 'change') {
+      await _pickGroupPhoto();
+    } else if (action == 'remove') {
+      await _removeGroupPhoto();
     }
   }
 
@@ -696,6 +838,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             description: 'They’ll become a regular member.',
           ),
           transfer,
+          remove,
         ];
       }
       return const [];
@@ -848,55 +991,82 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: TriplyColors.canvas,
-      appBar: AppBar(
-        title: const Text('Group'),
-        actions: [
-          if (!_loading && _error == null && _isAdmin)
-            IconButton(
-              tooltip: 'Invitations',
-              onPressed: _invite,
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-            ),
-          if (!_loading && _error == null)
-            PopupMenuButton<String>(
-              tooltip: 'Group options',
-              icon: const Icon(Icons.more_horiz_rounded),
-              color: TriplyColors.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: TriplyRadii.controlRadius,
+    return PopScope(
+      canPop: !_privacy.dirty,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final leave = await showGroupConfirm(
+          context,
+          title: 'Discard changes?',
+          message: 'You have unsaved changes to your private details.',
+          confirmLabel: 'Discard',
+          cancelLabel: 'Keep editing',
+          destructive: true,
+        );
+        if (leave && context.mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
+        backgroundColor: TriplyColors.canvas,
+        appBar: AppBar(
+          title: const Text('Group'),
+          actions: [
+            if (!_loading && _error == null && _isAdmin)
+              IconButton(
+                tooltip: _pendingInviteCount > 0
+                    ? 'Invitations, $_pendingInviteCount pending'
+                    : 'Invitations',
+                onPressed: _invite,
+                icon: _CountBadgeIcon(
+                  icon: Icons.person_add_alt_1_rounded,
+                  count: _pendingInviteCount,
+                ),
               ),
-              onSelected: _groupMenu,
-              itemBuilder: (context) => [
-                if (_isOwner) ...[
-                  _menuItem(
-                    'leave',
-                    Icons.logout_rounded,
-                    'Leave group',
-                    enabled: false,
-                    note: 'Transfer ownership first',
-                  ),
-                  _menuItem(
-                    'delete',
-                    Icons.delete_outline_rounded,
-                    'Delete group',
-                    destructive: true,
-                  ),
-                ] else
-                  _menuItem(
-                    'leave',
-                    Icons.logout_rounded,
-                    'Leave group',
-                    destructive: true,
-                  ),
-              ],
-            ),
-          const SizedBox(width: 4),
-        ],
+            if (!_loading && _error == null)
+              PopupMenuButton<String>(
+                tooltip: 'Group options',
+                icon: const Icon(Icons.more_horiz_rounded),
+                color: TriplyColors.surface,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: TriplyRadii.controlRadius,
+                ),
+                onSelected: _groupMenu,
+                itemBuilder: (context) => [
+                  if (_isOwner) ...[
+                    _menuItem(
+                      'leave',
+                      Icons.logout_rounded,
+                      'Leave group',
+                      enabled: false,
+                      note: 'Transfer ownership first',
+                    ),
+                    _menuItem(
+                      'delete',
+                      Icons.delete_outline_rounded,
+                      'Delete group',
+                      destructive: true,
+                    ),
+                  ] else
+                    _menuItem(
+                      'leave',
+                      Icons.logout_rounded,
+                      'Leave group',
+                      destructive: true,
+                    ),
+                ],
+              ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: _buildBody(context),
+        bottomNavigationBar: _selectedTab == 4 && _privacy.showSaveBar
+            ? GroupSaveBar(
+                saving: _privacy.saving,
+                onSave: _privacy.save,
+                onDiscard: _privacy.discard,
+              )
+            : null,
       ),
-      body: _buildBody(context),
     );
   }
 
@@ -939,17 +1109,73 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           _hero(),
           const SizedBox(height: TriplySpacing.lg),
           _groupTabs(),
-          const SizedBox(height: TriplySpacing.lg),
-          if (_selectedTab == 0)
-            _membersSection()
-          else if (_selectedTab == 1)
-            _calendarSection()
-          else if (_selectedTab == 2)
-            _tripsSection()
-          else if (_selectedTab == 3)
-            _albumsSection()
-          else
-            GroupMemberProfileScreen(
+          const SizedBox(height: TriplySpacing.md),
+          _tabContent(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupTabs() {
+    return GroupUnderlineTabs(
+      index: _selectedTab,
+      onChanged: (index) => setState(() {
+        _selectedTab = index;
+        if (index == 4) _privacyVisited = true;
+      }),
+      items: [
+        const GroupTabItem(label: 'Members', icon: Icons.people_alt_outlined),
+        const GroupTabItem(
+          label: 'Calendar',
+          icon: Icons.calendar_month_outlined,
+        ),
+        const GroupTabItem(label: 'Trips', icon: Icons.flight_takeoff_outlined),
+        const GroupTabItem(label: 'Albums', icon: Icons.photo_library_outlined),
+        GroupTabItem(
+          label: 'Privacy',
+          icon: Icons.shield_outlined,
+          showDot: _privacy.dirty,
+        ),
+      ],
+    );
+  }
+
+  Widget _tabBody() {
+    switch (_selectedTab) {
+      case 0:
+        return _membersSection();
+      case 1:
+        return _calendarSection();
+      case 2:
+        return _tripsSection();
+      case 3:
+        return _albumsSection();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _tabContent(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AnimatedSwitcher(
+          duration: TriplyMotion.of(context, TriplyMotion.quick),
+          switchInCurve: TriplyMotion.curve,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.topCenter,
+            fit: StackFit.passthrough,
+            children: [...previous, ?current],
+          ),
+          child: KeyedSubtree(
+            key: ValueKey<int>(_selectedTab),
+            child: _tabBody(),
+          ),
+        ),
+        if (_privacyVisited)
+          Offstage(
+            offstage: _selectedTab != 4,
+            child: GroupMemberProfileScreen(
               key: ValueKey('group-privacy-$_groupId'),
               groupId: _groupId,
               memberId: _currentUserId,
@@ -958,104 +1184,36 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
               isSelf: true,
               role: _myRole,
               embedded: true,
+              controller: _privacy,
+              onTripSharingChanged: _loadGroupTrips,
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _groupTabs() {
-    return GroupSurface(
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: [
-          _groupTab(
-            index: 0,
-            label: 'Members',
-            icon: Icons.people_alt_outlined,
           ),
-          _groupTab(
-            index: 1,
-            label: 'Calendar',
-            icon: Icons.calendar_month_outlined,
-          ),
-          _groupTab(
-            index: 2,
-            label: 'Trips',
-            icon: Icons.flight_takeoff_outlined,
-          ),
-          _groupTab(
-            index: 3,
-            label: 'Albums',
-            icon: Icons.photo_library_outlined,
-          ),
-          _groupTab(index: 4, label: 'Privacy', icon: Icons.shield_outlined),
-        ],
-      ),
-    );
-  }
-
-  Widget _groupTab({
-    required int index,
-    required String label,
-    required IconData icon,
-  }) {
-    final selected = _selectedTab == index;
-
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => _selectedTab = index),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
-          decoration: BoxDecoration(
-            color: selected ? TriplyColors.canvas : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: selected ? TriplyColors.ink : TriplyColors.inkMuted,
-              ),
-              const SizedBox(height: 5),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: TriplyType.label.copyWith(
-                    color: selected ? TriplyColors.ink : TriplyColors.inkMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      ],
     );
   }
 
   Widget _tripsSection() {
-    return _groupFeaturePlaceholder(
-      title: 'Group trips',
-      subtitle: 'Travel plans shared by everyone in this group.',
-      icon: Icons.flight_takeoff_outlined,
-      message: 'Shared trips will appear here',
-      detail:
-          'When a member shares a trip with this group, '
-          'you will find their destination, travel dates and shared '
-          'tickets here.',
+    if (_groupTripsError != null && !_loadingGroupTrips) {
+      return GroupStatePanel(
+        title: 'Could not load group trips',
+        message: _groupTripsError!,
+        icon: Icons.error_outline_rounded,
+        primaryLabel: 'Try again',
+        onPrimary: _loadGroupTrips,
+      );
+    }
+
+    return GroupTripsView(
+      groupId: _groupId,
+      sharedTrips: _sharedTrips,
+      loading: _loadingGroupTrips,
+      onChanged: _loadGroupTrips,
     );
   }
 
   Widget _albumsSection() {
     return _groupFeaturePlaceholder(
       title: 'Group albums',
-      subtitle: 'Photos and videos shared by everyone in this group.',
       icon: Icons.photo_library_outlined,
       message: 'Your shared memories start here',
       detail:
@@ -1067,7 +1225,6 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   Widget _groupFeaturePlaceholder({
     required String title,
-    required String subtitle,
     required IconData icon,
     required String message,
     required String detail,
@@ -1075,7 +1232,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GroupSectionHeader(title: title, subtitle: subtitle),
+        GroupSectionHeader(title: title),
         GroupSurface(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -1101,38 +1258,59 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   }
 
   Widget _calendarSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    if (_groupTripsError != null && !_loadingGroupTrips) {
+      return GroupStatePanel(
+        title: 'Could not load group calendar',
+        message: _groupTripsError!,
+        icon: Icons.error_outline_rounded,
+        primaryLabel: 'Try again',
+        onPrimary: _loadGroupTrips,
+      );
+    }
+
+    return GroupCalendarView(trips: _sharedTrips, loading: _loadingGroupTrips);
+  }
+
+  Widget _heroAvatar() {
+    final avatar = Stack(
       children: [
-        GroupSectionHeader(
-          title: 'Group calendar',
-          subtitle: 'Travel plans shared by everyone in this group.',
+        GroupAvatar(
+          name: _groupName,
+          seed: _groupId,
+          size: 60,
+          imagePath: _group['image_path']?.toString(),
         ),
-        GroupSurface(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              const GroupIconTile(
-                icon: Icons.calendar_month_outlined,
-                size: 52,
+        if (_isOwner)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: TriplyColors.navy,
+                shape: BoxShape.circle,
+                border: Border.all(color: TriplyColors.surface, width: 2),
               ),
-              const SizedBox(height: 16),
-              Text(
-                'Your group calendar starts here',
-                textAlign: TextAlign.center,
-                style: TriplyType.title,
+              child: const Icon(
+                Icons.camera_alt_rounded,
+                size: 12,
+                color: Colors.white,
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Trips shared by group members will appear here, '
-                'so everyone can see upcoming travel plans in one place.',
-                textAlign: TextAlign.center,
-                style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
-              ),
-            ],
+            ),
           ),
-        ),
       ],
+    );
+    if (!_isOwner) return avatar;
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Change group photo',
+      onTap: _photoOptions,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _photoOptions,
+        child: avatar,
+      ),
     );
   }
 
@@ -1151,41 +1329,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              GestureDetector(
-                onTap: _isOwner ? _pickGroupPhoto : null,
-                onLongPress:
-                    _isOwner &&
-                        (_group['image_path']?.toString().isNotEmpty ?? false)
-                    ? _removeGroupPhoto
-                    : null,
-                child: Stack(
-                  children: [
-                    GroupAvatar(
-                      name: _groupName,
-                      seed: _groupId,
-                      size: 60,
-                      imagePath: _group['image_path']?.toString(),
-                    ),
-                    if (_isOwner)
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: TriplyColors.navy,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Icon(
-                            Icons.camera_alt_rounded,
-                            size: 13,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              _heroAvatar(),
               const SizedBox(width: TriplySpacing.md),
               Expanded(
                 child: Text(
@@ -1265,6 +1409,39 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             ],
           ),
         ),
+        if (members.length == 1 && _isAdmin) ...[
+          const SizedBox(height: TriplySpacing.md),
+          GroupSurface(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Text(
+                  'Just you so far',
+                  textAlign: TextAlign.center,
+                  style: TriplyType.title,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Invite family or travel companions who have a Triply '
+                  'account. They only see what you choose to share.',
+                  textAlign: TextAlign.center,
+                  style: TriplyType.bodySm.copyWith(
+                    color: TriplyColors.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: TriplySpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _invite,
+                    icon: const Icon(Icons.person_add_alt_1_rounded),
+                    label: const Text('Invite someone'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1373,6 +1550,51 @@ class SupabaseUser {
   static String get currentId => Supabase.instance.client.auth.currentUser!.id;
 }
 
+/// An icon with a small count badge, used for the invitations action.
+class _CountBadgeIcon extends StatelessWidget {
+  const _CountBadgeIcon({required this.icon, required this.count});
+
+  final IconData icon;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon),
+        if (count > 0)
+          Positioned(
+            right: -7,
+            top: -5,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: TriplyColors.navy,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '$count',
+                style: TriplyType.caption.copyWith(
+                  color: Colors.white,
+                  fontSize: 10,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ===========================================================================
+// Invitation manager (admins)
+// ===========================================================================
+
 class _GroupInvitationManager extends StatefulWidget {
   const _GroupInvitationManager({
     required this.service,
@@ -1430,16 +1652,18 @@ class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
       });
       return;
     }
+    // Show progress straight away so the list never flashes "no results"
+    // while the search is still waiting to start.
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
     _debounce = Timer(const Duration(milliseconds: 350), () {
       _searchAccounts(query);
     });
   }
 
   Future<void> _searchAccounts(String query) async {
-    setState(() {
-      _searching = true;
-      _searchError = null;
-    });
     try {
       final results = await widget.service.searchTriplyAccounts(
         widget.groupId,
@@ -1476,12 +1700,13 @@ class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
 
   Future<void> _invite(Map<String, dynamic> account) async {
     final userId = account['user_id']?.toString();
-    if (userId == null || userId.isEmpty) return;
+    if (userId == null || userId.isEmpty || _busyUserId != null) return;
+    final name = _displayName(account);
     setState(() => _busyUserId = userId);
     try {
       await widget.service.inviteTriplyAccount(widget.groupId, userId);
       if (!mounted) return;
-      showGroupSnack(context, 'Invitation sent.');
+      showGroupSnack(context, 'Invitation sent to $name');
       setState(() {
         _results.removeWhere((row) => row['user_id']?.toString() == userId);
       });
@@ -1498,12 +1723,13 @@ class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
 
   Future<void> _revoke(Map<String, dynamic> invitation) async {
     final id = invitation['invitation_id']?.toString();
-    if (id == null || id.isEmpty) return;
+    if (id == null || id.isEmpty || _revokingId != null) return;
+    final name = _invitedName(invitation);
     setState(() => _revokingId = id);
     try {
       await widget.service.revokeInvitation(id);
       if (!mounted) return;
-      showGroupSnack(context, 'Invitation revoked.');
+      showGroupSnack(context, 'Invitation to $name revoked');
       await _refreshInvitations();
       widget.onChanged();
     } catch (error) {
@@ -1520,52 +1746,200 @@ class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
     return name.isEmpty ? 'Triply member' : name;
   }
 
-  String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return '?';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  String _invitedName(Map<String, dynamic> invitation) {
+    final name = invitation['invited_name']?.toString().trim() ?? '';
+    return name.isEmpty ? 'Triply member' : name;
+  }
+
+  List<Widget> _searchResults() {
+    final query = _controller.text.trim();
+    if (query.length < 2) return const [];
+    if (_searchError != null) {
+      return [
+        GroupBanner(
+          icon: Icons.error_outline_rounded,
+          message: _searchError!,
+          palette: TriplyNoticePalette.error,
+        ),
+      ];
+    }
+    if (_searching && _results.isEmpty) {
+      return const [GroupSkeletonList(count: 2, height: 64)];
+    }
+    if (_results.isEmpty) {
+      return [
+        _HintRow(
+          icon: Icons.search_off_rounded,
+          text:
+              'No Triply accounts match “$query”. Check the spelling. '
+              'Invitations can only go to registered accounts.',
+        ),
+      ];
+    }
+    return [
+      for (final account in _results)
+        _InviteRow(
+          name: _displayName(account),
+          avatarUrl: account['avatar_url']?.toString(),
+          trailing: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(84, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ),
+            onPressed: _busyUserId != null ? null : () => _invite(account),
+            child: _busyUserId == account['user_id']?.toString()
+                ? const GroupInlineSpinner(size: 16)
+                : const Text('Invite'),
+          ),
+        ),
+    ];
+  }
+
+  Widget _pendingSection(List<Map<String, dynamic>> pending) {
+    final Widget body;
+    if (_loadingInvitations && _invitations.isEmpty) {
+      body = const GroupSkeletonList(count: 1, height: 64);
+    } else if (pending.isEmpty) {
+      body = const _HintRow(
+        icon: Icons.mark_email_unread_outlined,
+        text: 'No pending invitations right now.',
+      );
+    } else {
+      body = Column(
+        children: [
+          for (final invitation in pending)
+            _InviteRow(
+              name: _invitedName(invitation),
+              avatarUrl: invitation['avatar_url']?.toString(),
+              subtitle: groupExpiryLabel(invitation['expires_at']).isEmpty
+                  ? 'Waiting for a response'
+                  : groupExpiryLabel(invitation['expires_at']),
+              trailing: Tooltip(
+                message: 'Revoke invitation for ${_invitedName(invitation)}',
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: TriplyColors.fieldError,
+                    minimumSize: const Size(64, 44),
+                  ),
+                  onPressed: _revokingId != null
+                      ? null
+                      : () => _revoke(invitation),
+                  child: _revokingId == invitation['invitation_id']?.toString()
+                      ? const GroupInlineSpinner(size: 16)
+                      : const Text('Revoke'),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GroupSectionHeader(
+          title: 'Pending invitations',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (pending.isNotEmpty) GroupChip(label: '${pending.length}'),
+              IconButton(
+                tooltip: 'Refresh invitations',
+                onPressed: _loadingInvitations ? null : _refreshInvitations,
+                icon: _loadingInvitations
+                    ? const GroupInlineSpinner()
+                    : const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+        ),
+        body,
+      ],
+    );
+  }
+
+  Widget _pastSection(List<Map<String, dynamic>> past) {
+    final success = TriplyNoticePalette.success;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          onPressed: () => setState(() => _showPast = !_showPast),
+          icon: Icon(
+            _showPast ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+          ),
+          label: Text('Previous invitations (${past.length})'),
+        ),
+        AnimatedSize(
+          duration: TriplyMotion.of(context, TriplyMotion.quick),
+          curve: TriplyMotion.curve,
+          alignment: Alignment.topCenter,
+          child: !_showPast
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  children: [
+                    for (final invitation in past)
+                      _InviteRow(
+                        name: _invitedName(invitation),
+                        avatarUrl: invitation['avatar_url']?.toString(),
+                        trailing: invitation['invitation_status'] == 'accepted'
+                            ? GroupChip(
+                                label: groupInvitationStatusLabel(
+                                  invitation['invitation_status'],
+                                ),
+                                background: success.background,
+                                foreground: success.text,
+                                border: success.border,
+                              )
+                            : GroupChip(
+                                label: groupInvitationStatusLabel(
+                                  invitation['invitation_status'],
+                                ),
+                                background: TriplyColors.canvas,
+                                foreground: TriplyColors.inkMuted,
+                                border: TriplyColors.divider,
+                              ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
     final pending = _invitations
         .where((row) => row['invitation_status'] == 'pending')
         .toList();
     final past = _invitations
         .where((row) => row['invitation_status'] != 'pending')
         .toList();
+    final shortQuery = _controller.text.trim().length < 2;
 
-    return SafeArea(
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.86,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: TriplyColors.divider,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
+        height: (media.size.height - media.viewInsets.bottom) * 0.82,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 12, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Manage invitations', style: TriplyType.headline),
-                        const SizedBox(height: 3),
+                        Text('Invite people', style: TriplyType.headline),
+                        const SizedBox(height: 4),
                         Text(
-                          'Invite registered Triply accounts to ${widget.groupName}.',
-                          style: TriplyType.caption.copyWith(
+                          'Invite registered Triply accounts to '
+                          '${widget.groupName}.',
+                          style: TriplyType.bodySm.copyWith(
                             color: TriplyColors.inkMuted,
                           ),
                         ),
@@ -1573,224 +1947,138 @@ class _GroupInvitationManagerState extends State<_GroupInvitationManager> {
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Close',
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              TextField(
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: TextField(
                 controller: _controller,
                 onChanged: _onQueryChanged,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Search by name',
-                  prefixIcon: const Icon(Icons.search),
+                  labelText: 'Search by name',
+                  helperText: shortQuery
+                      ? 'Enter at least 2 characters to search.'
+                      : null,
+                  prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _searching
                       ? const Padding(
                           padding: EdgeInsets.all(14),
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
+                          child: GroupInlineSpinner(),
                         )
-                      : IconButton(
-                          onPressed: () {
-                            _controller.clear();
-                            _onQueryChanged('');
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
-                  filled: true,
-                  fillColor: TriplyColors.canvas,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
+                      : (_controller.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                onPressed: () {
+                                  _controller.clear();
+                                  _onQueryChanged('');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              )),
                 ),
               ),
-              if (_searchError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _searchError!,
-                  style: TriplyType.caption.copyWith(
-                    color: TriplyColors.fieldError,
-                  ),
-                ),
-              ],
-              if (_controller.text.trim().length < 2) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Enter at least 2 characters to search.',
-                  style: TriplyType.caption.copyWith(
-                    color: TriplyColors.inkMuted,
-                  ),
-                ),
-              ] else if (!_searching &&
-                  _results.isEmpty &&
-                  _searchError == null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'No matching accounts found.',
-                  style: TriplyType.caption.copyWith(
-                    color: TriplyColors.inkMuted,
-                  ),
-                ),
-              ],
-              if (_results.isNotEmpty)
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _results.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(color: TriplyColors.divider, height: 1),
-                    itemBuilder: (context, index) {
-                      final account = _results[index];
-                      final name = _displayName(account);
-                      final userId = account['user_id']?.toString();
-                      final busy = userId != null && _busyUserId == userId;
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          backgroundColor: TriplyColors.canvas,
-                          backgroundImage:
-                              (account['avatar_url']?.toString().isNotEmpty ??
-                                  false)
-                              ? NetworkImage(account['avatar_url'].toString())
-                              : null,
-                          child:
-                              (account['avatar_url']?.toString().isNotEmpty ??
-                                  false)
-                              ? null
-                              : Text(_initials(name)),
-                        ),
-                        title: Text(name, style: TriplyType.body),
-                        trailing: TextButton(
-                          onPressed: busy ? null : () => _invite(account),
-                          child: busy
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Invite'),
-                        ),
-                      );
-                    },
-                  ),
-                )
-              else
-                const SizedBox(height: 12),
-              Divider(color: TriplyColors.divider),
-              Row(
+            ),
+            Expanded(
+              child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
                 children: [
-                  Expanded(
-                    child: Text('Pending invitations', style: TriplyType.title),
-                  ),
-                  Text(
-                    '${pending.length}',
-                    style: TriplyType.label.copyWith(
-                      color: TriplyColors.inkMuted,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Refresh invitations',
-                    onPressed: _loadingInvitations ? null : _refreshInvitations,
-                    icon: const Icon(Icons.refresh),
-                  ),
+                  ..._searchResults(),
+                  const SizedBox(height: TriplySpacing.lg),
+                  _pendingSection(pending),
+                  if (past.isNotEmpty) _pastSection(past),
                 ],
               ),
-              if (_loadingInvitations && _invitations.isEmpty)
-                const Center(child: CircularProgressIndicator())
-              else if (pending.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'No pending invitations.',
-                    style: TriplyType.caption.copyWith(
-                      color: TriplyColors.inkMuted,
-                    ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final invitation in pending)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            invitation['invited_name']?.toString() ??
-                                'Triply member',
-                            style: TriplyType.body,
-                          ),
-                          subtitle: Text(
-                            'Expires ${groupExpiryLabel(invitation['expires_at'])}',
-                            style: TriplyType.caption.copyWith(
-                              color: TriplyColors.inkMuted,
-                            ),
-                          ),
-                          trailing: TextButton(
-                            onPressed:
-                                _revokingId ==
-                                    invitation['invitation_id']?.toString()
-                                ? null
-                                : () => _revoke(invitation),
-                            child:
-                                _revokingId ==
-                                    invitation['invitation_id']?.toString()
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text('Revoke'),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              if (past.isNotEmpty) ...[
-                TextButton.icon(
-                  onPressed: () => setState(() => _showPast = !_showPast),
-                  icon: Icon(_showPast ? Icons.expand_less : Icons.expand_more),
-                  label: Text('Previous invitations (${past.length})'),
-                ),
-                if (_showPast)
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final invitation in past)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              invitation['invited_name']?.toString() ??
-                                  'Triply member',
-                              style: TriplyType.body,
-                            ),
-                            subtitle: Text(
-                              (invitation['invitation_status'] ?? 'unknown')
-                                  .toString()
-                                  .toUpperCase(),
-                              style: TriplyType.caption.copyWith(
-                                color: TriplyColors.inkMuted,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+/// A person with an optional subtitle and trailing action, used for search
+/// results and invitations. No card or divider: it sits on the sheet.
+class _InviteRow extends StatelessWidget {
+  const _InviteRow({
+    required this.name,
+    this.avatarUrl,
+    this.subtitle,
+    this.trailing,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final String? subtitle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            MemberAvatar(name: name, avatarUrl: avatarUrl),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TriplyType.label,
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TriplyType.caption,
+                    ),
+                ],
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HintRow extends StatelessWidget {
+  const _HintRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: TriplyIconSize.md, color: TriplyColors.inkMuted),
+          const SizedBox(width: TriplySpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+            ),
+          ),
+        ],
       ),
     );
   }

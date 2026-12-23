@@ -265,6 +265,72 @@ class GroupService {
         .toSet();
   }
 
+  Future<List<Map<String, dynamic>>> getMyTrips() async {
+    final result = await _client
+        .from('trips')
+        .select(
+          'id,origin,destination,departure,transport,from_code,to_code,carrier,service_number',
+        )
+        .order('departure', ascending: true);
+
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<List<Map<String, dynamic>>> getMyGroupTripSharingTrips({
+    required String groupId,
+    String query = '',
+    String status = 'all',
+    int limit = 25,
+    int offset = 0,
+  }) async {
+    final result = await _client.rpc(
+      'list_my_group_trip_sharing',
+      params: {
+        'p_group_id': groupId,
+        'p_query': query,
+        'p_status': status,
+        'p_limit': limit,
+        'p_offset': offset,
+      },
+    );
+
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<List<Map<String, dynamic>>> getGroupSharedTrips(String groupId) async {
+    final result = await _client.rpc(
+      'list_group_shared_trips',
+      params: {'p_group_id': groupId},
+    );
+    return List<Map<String, dynamic>>.from(result);
+  }
+
+  Future<bool> getGroupTripAutoSharing(String groupId) async {
+    final result = await _client.rpc(
+      'get_group_trip_auto_sharing',
+      params: {'p_group_id': groupId},
+    );
+    return result == true;
+  }
+
+  Future<void> setGroupTripAutoSharing(String groupId, bool enabled) async {
+    await _client.rpc(
+      'set_group_trip_auto_sharing',
+      params: {'p_group_id': groupId, 'p_enabled': enabled},
+    );
+  }
+
+  Future<void> setTripSharing(
+    String groupId,
+    String tripId,
+    bool shared,
+  ) async {
+    await _client.rpc(
+      'set_group_trip_sharing',
+      params: {'p_group_id': groupId, 'p_trip_id': tripId, 'p_shared': shared},
+    );
+  }
+
   Future<void> transferOwnership(String groupId, String newOwnerId) async {
     await _client.rpc(
       'transfer_group_ownership',

@@ -19,9 +19,13 @@ const _months = [
   'Dec',
 ];
 
-/// "06:05" (24-hour, matching the rest of the app).
-String formatTime(DateTime t) =>
-    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+/// "6:05 AM" or "6:05 PM".
+String formatTime(DateTime t) {
+  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final minute = t.minute.toString().padLeft(2, '0');
+  final period = t.hour < 12 ? 'AM' : 'PM';
+  return '$hour:$minute $period';
+}
 
 /// "Today", "Tomorrow", "Yesterday", or "Sun 20 Dec" (year added when it
 /// differs from [now]'s).

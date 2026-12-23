@@ -85,6 +85,54 @@ class _RowDraft {
   }
 }
 
+/// Lets the group screen follow the privacy editor it embeds: it shows a
+/// sticky Save / Discard bar and asks before leaving with unsaved changes.
+/// The editor owns all state and logic; this only mirrors it outward.
+class GroupPrivacyController extends ChangeNotifier {
+  bool _dirty = false;
+  bool _showSaveBar = false;
+  bool _saving = false;
+  Future<void> Function()? _onSave;
+  VoidCallback? _onDiscard;
+
+  /// There are edits that have not been saved.
+  bool get dirty => _dirty;
+
+  /// The editor is showing its form and has something to save.
+  bool get showSaveBar => _showSaveBar;
+  bool get saving => _saving;
+
+  Future<void> save() async => _onSave?.call();
+  void discard() => _onDiscard?.call();
+
+  void _attach(Future<void> Function() onSave, VoidCallback onDiscard) {
+    _onSave = onSave;
+    _onDiscard = onDiscard;
+  }
+
+  void _detach() {
+    _onSave = null;
+    _onDiscard = null;
+    _dirty = false;
+    _showSaveBar = false;
+    _saving = false;
+  }
+
+  void _sync({
+    required bool dirty,
+    required bool showSaveBar,
+    required bool saving,
+  }) {
+    if (_dirty == dirty && _showSaveBar == showSaveBar && _saving == saving) {
+      return;
+    }
+    _dirty = dirty;
+    _showSaveBar = showSaveBar;
+    _saving = saving;
+    notifyListeners();
+  }
+}
+
 class GroupMemberProfileScreen extends StatefulWidget {
   const GroupMemberProfileScreen({
     required this.groupId,
@@ -95,6 +143,8 @@ class GroupMemberProfileScreen extends StatefulWidget {
     this.role,
     this.avatarUrl,
     this.embedded = false,
+    this.controller,
+    this.onTripSharingChanged,
     super.key,
   });
 
@@ -108,6 +158,11 @@ class GroupMemberProfileScreen extends StatefulWidget {
   final String? role;
   final String? avatarUrl;
   final bool embedded;
+
+  /// Optional. When given to an embedded editor, the parent shows the save
+  /// bar instead of the editor drawing its own.
+  final GroupPrivacyController? controller;
+  final Future<void> Function()? onTripSharingChanged;
 
   @override
   State<GroupMemberProfileScreen> createState() =>
@@ -135,6 +190,8 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
   int _tab = 0; // 0 = Sharing, 1 = My details
   bool _loading = true;
   bool _saving = false;
+  bool _autoShareTrips = false;
+  bool _autoShareTripsPending = false;
   String? _error;
 
   String get _groupName => widget.groupName ?? 'this group';
@@ -142,11 +199,13 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
   @override
   void initState() {
     super.initState();
+    widget.controller?._attach(_save, _discard);
     _load();
   }
 
   @override
   void dispose() {
+    widget.controller?._detach();
     _allergyInput.dispose();
     _notes.dispose();
     for (final draft in [..._contacts, ..._documents]) {
@@ -179,18 +238,21 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
     try {
       Map<String, dynamic>? profile;
       Set<String>? sharing;
+      bool? autoShareTrips;
       if (widget.isSelf) {
         profile = await _service.getMyPrivateProfile();
       }
       final shared = await _fetchShared();
       if (widget.isSelf) {
         sharing = await _service.getMyGroupProfileSharing(widget.groupId);
+        autoShareTrips = await _service.getGroupTripAutoSharing(widget.groupId);
       }
       if (!mounted) return;
       setState(() {
         _shared = shared;
         if (profile != null) _applyProfile(profile);
         if (sharing != null) _sharing = sharing;
+        if (autoShareTrips != null) _autoShareTrips = autoShareTrips;
         _error = null;
       });
     } catch (e) {
@@ -396,8 +458,9 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
         context,
         title: 'Share $label?',
         message:
-            'Every member of $_groupName will be able to see this. It will '
-            'not be shared with any of your other groups, and you can turn '
+            'Every member of $_groupName will be able to see '
+            '${(_fieldMeta[field]?.summary ?? 'this').toLowerCase()}. It '
+            'won’t be shared with any of your other groups, and you can turn '
             'it off at any time.',
         confirmLabel: 'Share',
       );
@@ -453,8 +516,29 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
   // Build
   // -------------------------------------------------------------------------
 
+  bool get _saveBarVisible =>
+      widget.isSelf &&
+      _tab == 1 &&
+      !_loading &&
+      _error == null &&
+      (_dirty || _saving);
+
+  void _syncController() {
+    final controller = widget.controller;
+    if (controller == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      controller._sync(
+        dirty: _dirty,
+        showSaveBar: _saveBarVisible,
+        saving: _saving,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncController();
     if (widget.embedded) {
       return _buildEmbedded();
     }
@@ -485,7 +569,8 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
   }
 
   Widget _buildEmbedded() {
-    final saveBar = _buildSaveBar();
+    // With a controller, the group screen shows a sticky bar instead.
+    final saveBar = widget.controller == null ? _buildSaveBar() : null;
 
     if (_loading) {
       return const GroupSkeletonList(count: 4, height: 84);
@@ -663,9 +748,16 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
         style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
       ),
       const SizedBox(height: TriplySpacing.md),
-      _ProfileTabs(
+      GroupTabBar(
         index: _tab,
-        dirty: _dirty,
+        items: [
+          const GroupTabItem(label: 'Sharing', icon: Icons.visibility_outlined),
+          GroupTabItem(
+            label: 'My details',
+            icon: Icons.edit_outlined,
+            showDot: _dirty,
+          ),
+        ],
         onChanged: (index) => setState(() => _tab = index),
       ),
       const SizedBox(height: TriplySpacing.md),
@@ -673,9 +765,70 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
     ];
   }
 
+  Future<void> _toggleAutoShareTrips(bool enabled) async {
+    if (_autoShareTripsPending) return;
+
+    setState(() => _autoShareTripsPending = true);
+    try {
+      await _service.setGroupTripAutoSharing(widget.groupId, enabled);
+      if (!mounted) return;
+
+      setState(() => _autoShareTrips = enabled);
+      await widget.onTripSharingChanged?.call();
+
+      if (!mounted) return;
+      showGroupSnack(
+        context,
+        enabled
+            ? 'Automatic trip sharing enabled. Your existing trips are now shared, except trips you opted out of.'
+            : 'Automatic trip sharing disabled. Existing shared trips remain visible.',
+      );
+    } catch (e) {
+      if (mounted) {
+        showGroupSnack(context, groupErrorText(e));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _autoShareTripsPending = false);
+      }
+    }
+  }
+
   List<Widget> _sharingTab() {
     final keys = kGroupProfileFields.keys.toList();
     return [
+      GroupSectionHeader(
+        title: 'Trip sharing',
+        subtitle: 'Choose how your trips are shared with this group.',
+      ),
+      GroupSurface(
+        padding: EdgeInsets.zero,
+        child: SwitchListTile.adaptive(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 6,
+          ),
+          secondary: GroupIconTile(
+            icon: Icons.flight_takeoff_rounded,
+            size: 40,
+            background: TriplyColors.skyTint,
+            foreground: TriplyColors.skyDeep,
+          ),
+          title: Text(
+            'Automatically share trips',
+            style: TriplyType.body.copyWith(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            'Share existing and future trips with $_groupName. You can still hide individual trips.',
+            style: TriplyType.bodySm.copyWith(color: TriplyColors.inkMuted),
+          ),
+          value: _autoShareTrips,
+          onChanged: _autoShareTripsPending || _loading
+              ? null
+              : _toggleAutoShareTrips,
+        ),
+      ),
+      const SizedBox(height: TriplySpacing.lg),
       GroupBanner(
         icon: Icons.lock_outline_rounded,
         message:
@@ -699,6 +852,13 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
           ],
         ),
       ),
+      const SizedBox(height: TriplySpacing.md),
+      const _CaptionRow(
+        icon: Icons.person_outline_rounded,
+        text:
+            'To see exactly what other members see, open your own entry '
+            'under Members.',
+      ),
     ];
   }
 
@@ -709,6 +869,12 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
     final pending = _pending.contains(key);
     final success = TriplyNoticePalette.success;
     final warning = TriplyNoticePalette.warning;
+    final hasValue = _hasSavedValue(key);
+    final status = pending
+        ? 'Updating…'
+        : shared
+        ? 'Visible to $_groupName'
+        : 'Private';
 
     return MergeSemantics(
       child: InkWell(
@@ -745,20 +911,33 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
                       ],
                     ),
                     const SizedBox(height: 2),
+                    Text(
+                      hasValue
+                          ? (meta?.summary ?? '')
+                          : 'Nothing saved yet. Add it under My details.',
+                      style: TriplyType.caption,
+                    ),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(
-                          shared
-                              ? Icons.visibility_outlined
-                              : Icons.lock_outline_rounded,
-                          size: 14,
-                          color: shared ? success.icon : TriplyColors.inkMuted,
-                        ),
+                        if (pending)
+                          const GroupInlineSpinner(size: 14)
+                        else
+                          Icon(
+                            shared
+                                ? Icons.visibility_outlined
+                                : Icons.lock_outline_rounded,
+                            size: 14,
+                            color: shared
+                                ? success.icon
+                                : TriplyColors.inkMuted,
+                          ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            shared ? 'Visible to $_groupName' : 'Private',
+                            status,
                             style: TriplyType.caption.copyWith(
+                              fontWeight: FontWeight.w600,
                               color: shared
                                   ? success.text
                                   : TriplyColors.inkMuted,
@@ -767,14 +946,6 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
                         ),
                       ],
                     ),
-                    if (!_hasSavedValue(key))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          'Nothing saved yet. Add it under My details.',
-                          style: TriplyType.caption,
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -1035,142 +1206,14 @@ class _GroupMemberProfileScreenState extends State<GroupMemberProfileScreen> {
   }
 
   Widget? _buildSaveBar() {
-    if (!widget.isSelf || _tab != 1 || _loading || _error != null) return null;
-    if (!_dirty && !_saving) return null;
-    return Container(
-      decoration: const BoxDecoration(
-        color: TriplyColors.surface,
-        border: Border(top: BorderSide(color: TriplyColors.divider)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _saving ? null : _discard,
-                  child: const Text('Discard'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: _saving
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        )
-                      : const Text('Save changes'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    if (!_saveBarVisible) return null;
+    return GroupSaveBar(saving: _saving, onSave: _save, onDiscard: _discard);
   }
 }
 
 // ---------------------------------------------------------------------------
 // Presentation widgets
 // ---------------------------------------------------------------------------
-
-class _ProfileTabs extends StatelessWidget {
-  const _ProfileTabs({
-    required this.index,
-    required this.dirty,
-    required this.onChanged,
-  });
-
-  final int index;
-  final bool dirty;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: TriplyColors.surface,
-        borderRadius: TriplyRadii.controlRadius,
-        border: Border.all(color: TriplyColors.divider),
-      ),
-      child: Row(
-        children: [
-          _tab(context, 0, 'Sharing', Icons.visibility_outlined, false),
-          _tab(context, 1, 'My details', Icons.edit_outlined, dirty),
-        ],
-      ),
-    );
-  }
-
-  Widget _tab(
-    BuildContext context,
-    int value,
-    String label,
-    IconData icon,
-    bool showDot,
-  ) {
-    final selected = index == value;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: label,
-        child: ExcludeSemantics(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(TriplyRadii.control - 4),
-            onTap: () => onChanged(value),
-            child: AnimatedContainer(
-              duration: TriplyMotion.of(context, TriplyMotion.quick),
-              curve: TriplyMotion.curve,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? TriplyColors.sky : Colors.transparent,
-                borderRadius: BorderRadius.circular(TriplyRadii.control - 4),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: TriplyIconSize.sm,
-                    color: selected ? TriplyColors.ink : TriplyColors.inkMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TriplyType.label.copyWith(
-                      color: selected
-                          ? TriplyColors.ink
-                          : TriplyColors.inkMuted,
-                    ),
-                  ),
-                  if (showDot) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: TriplyColors.skyDeep,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _FormCard extends StatelessWidget {
   const _FormCard({required this.title, required this.children});

@@ -11,7 +11,6 @@ class Settings(BaseSettings):
     oag_flight_info_api_key: str | None = None
     trip_lifecycle_secret: str | None = None
     firebase_service_account_path: str | None = None
-    ocr_space_api_key: str | None = None
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

@@ -451,9 +451,12 @@ void main() {
       expect(formatDay(DateTime(2027, 1, 3, 6), _now), 'Sun 3 Jan 2027');
     });
 
-    test('time is 24-hour and zero padded', () {
-      expect(formatTime(DateTime(2026, 12, 16, 6, 5)), '06:05');
-      expect(formatWhen(_at(15, 30, 1), _now), 'Tomorrow, 15:30');
+    test('time uses 12-hour format with AM/PM', () {
+      expect(formatTime(DateTime(2026, 12, 16, 0, 5)), '12:05 AM');
+      expect(formatTime(DateTime(2026, 12, 16, 6, 5)), '6:05 AM');
+      expect(formatTime(DateTime(2026, 12, 16, 12, 0)), '12:00 PM');
+      expect(formatTime(DateTime(2026, 12, 16, 15, 30)), '3:30 PM');
+      expect(formatWhen(_at(15, 30, 1), _now), 'Tomorrow, 3:30 PM');
     });
 
     test('leg meta only includes fields that exist', () {

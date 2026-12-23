@@ -263,7 +263,7 @@ class _ToastLayer extends StatelessWidget {
                   },
                   layoutBuilder: (current, previous) => Stack(
                     alignment: Alignment.topCenter,
-                    children: [...previous, if (current != null) current],
+                    children: [...previous, ?current],
                   ),
                   child: notice == null
                       ? const SizedBox.shrink(key: ValueKey<int>(-1))

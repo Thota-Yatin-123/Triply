@@ -104,6 +104,25 @@ bool groupInvitationExpired(Object? expiresAt) {
   return expires != null && expires.isBefore(DateTime.now());
 }
 
+/// Readable label for a finished invitation's status.
+String groupInvitationStatusLabel(Object? status) {
+  final value = status?.toString().trim().toLowerCase() ?? '';
+  switch (value) {
+    case '':
+      return 'Closed';
+    case 'accepted':
+      return 'Accepted';
+    case 'declined':
+      return 'Declined';
+    case 'revoked':
+      return 'Revoked';
+    case 'expired':
+      return 'Expired';
+    default:
+      return value[0].toUpperCase() + value.substring(1);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Layout and feedback
 // ---------------------------------------------------------------------------
@@ -503,7 +522,7 @@ class GroupSectionHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (trailing != null) trailing!,
+          ?trailing,
         ],
       ),
     );
@@ -1221,5 +1240,349 @@ class _InviteCodeSheetState extends State<_InviteCodeSheet> {
         ],
       ),
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tabs, save bar and small helpers
+// ---------------------------------------------------------------------------
+
+/// Small progress indicator for buttons and rows.
+class GroupInlineSpinner extends StatelessWidget {
+  const GroupInlineSpinner({this.size = 18, super.key});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: const CircularProgressIndicator(strokeWidth: 2),
+    );
+  }
+}
+
+class GroupTabItem {
+  const GroupTabItem({
+    required this.label,
+    required this.icon,
+    this.showDot = false,
+  });
+
+  final String label;
+  final IconData icon;
+
+  /// A small marker, for example for unsaved changes.
+  final bool showDot;
+}
+
+/// The one segmented tab control used across Groups. [stacked] puts the icon
+/// above the label so five tabs fit on a narrow phone without scrolling.
+class GroupTabBar extends StatelessWidget {
+  const GroupTabBar({
+    required this.items,
+    required this.index,
+    required this.onChanged,
+    this.stacked = false,
+    super.key,
+  });
+
+  final List<GroupTabItem> items;
+  final int index;
+  final ValueChanged<int> onChanged;
+  final bool stacked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: TriplyColors.surface,
+        borderRadius: TriplyRadii.controlRadius,
+        border: Border.all(color: TriplyColors.divider),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++)
+            Expanded(
+              child: _GroupTabButton(
+                item: items[i],
+                selected: i == index,
+                stacked: stacked,
+                onTap: () => onChanged(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupTabButton extends StatelessWidget {
+  const _GroupTabButton({
+    required this.item,
+    required this.selected,
+    required this.stacked,
+    required this.onTap,
+  });
+
+  final GroupTabItem item;
+  final bool selected;
+  final bool stacked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? TriplyColors.ink : TriplyColors.inkMuted;
+    final radius = BorderRadius.circular(TriplyRadii.control - 4);
+    final icon = Icon(
+      item.icon,
+      size: stacked ? 20 : TriplyIconSize.sm,
+      color: color,
+    );
+    final label = Text(
+      item.label,
+      maxLines: 1,
+      style: TriplyType.label.copyWith(
+        color: color,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+      ),
+    );
+    final dot = Container(
+      width: 8,
+      height: 8,
+      decoration: const BoxDecoration(
+        color: TriplyColors.skyDeep,
+        shape: BoxShape.circle,
+      ),
+    );
+
+    final Widget content;
+    if (stacked) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              icon,
+              if (item.showDot) Positioned(right: -5, top: -2, child: dot),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, child: label),
+        ],
+      );
+    } else {
+      content = Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          icon,
+          const SizedBox(width: 6),
+          Flexible(
+            child: FittedBox(fit: BoxFit.scaleDown, child: label),
+          ),
+          if (item.showDot) ...[const SizedBox(width: 6), dot],
+        ],
+      );
+    }
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      label: item.showDot ? '${item.label}, unsaved changes' : item.label,
+      child: ExcludeSemantics(
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: TriplyMotion.of(context, TriplyMotion.quick),
+            curve: TriplyMotion.curve,
+            constraints: BoxConstraints(minHeight: stacked ? 58 : 44),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? TriplyColors.sky : Colors.transparent,
+              borderRadius: radius,
+            ),
+            child: content,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sticky Save / Discard bar for forms.
+class GroupSaveBar extends StatelessWidget {
+  const GroupSaveBar({
+    required this.saving,
+    required this.onSave,
+    required this.onDiscard,
+    super.key,
+  });
+
+  final bool saving;
+  final VoidCallback onSave;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: TriplyColors.surface,
+        border: Border(top: BorderSide(color: TriplyColors.divider)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: saving ? null : onDiscard,
+                  child: const Text('Discard'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: saving ? null : onSave,
+                  child: saving
+                      ? const GroupInlineSpinner(size: 22)
+                      : const Text('Save changes'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Understated single-line tabs: plain labels on a hairline, with a short
+/// indicator under the selected one. Used for the group detail sections.
+class GroupUnderlineTabs extends StatelessWidget {
+  const GroupUnderlineTabs({
+    required this.items,
+    required this.index,
+    required this.onChanged,
+    super.key,
+  });
+
+  final List<GroupTabItem> items;
+  final int index;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: TriplyColors.divider)),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++)
+            Expanded(
+              child: _UnderlineTab(
+                item: items[i],
+                selected: i == index,
+                onTap: () => onChanged(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnderlineTab extends StatelessWidget {
+  const _UnderlineTab({
+    required this.item,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final GroupTabItem item;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? TriplyColors.navy : TriplyColors.inkFaint;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      label: item.showDot ? '${item.label}, unsaved changes' : item.label,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: TriplySizes.minTapTarget,
+          ),
+          child: Center(
+            child: AnimatedContainer(
+              duration: TriplyMotion.of(context, TriplyMotion.quick),
+              curve: TriplyMotion.curve,
+              width: 52,
+              height: 40,
+              decoration: BoxDecoration(
+                color: selected ? TriplyColors.skyTint : Colors.transparent,
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    selected ? _selectedIcon : item.icon,
+                    size: 24,
+                    color: color,
+                  ),
+                  if (item.showDot)
+                    Positioned(
+                      right: 10,
+                      top: 5,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: TriplyColors.skyDeep,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData get _selectedIcon {
+    switch (item.label) {
+      case 'Members':
+        return Icons.people_alt_rounded;
+      case 'Calendar':
+        return Icons.calendar_month_rounded;
+      case 'Trips':
+        return Icons.flight_takeoff_rounded;
+      case 'Albums':
+        return Icons.photo_library_rounded;
+      case 'Privacy':
+        return Icons.shield_rounded;
+      default:
+        return item.icon;
+    }
   }
 }

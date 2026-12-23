@@ -122,7 +122,7 @@ with check (
   bucket_id = 'group-photos'
   and exists (
     select 1 from public.groups g
-    where g.id = (storage.foldername(name))[1]::uuid
+    where g.id = (storage.foldername(storage.objects.name))[1]::uuid
       and g.owner_id = auth.uid()
   )
 );
@@ -133,7 +133,7 @@ using (
   bucket_id = 'group-photos'
   and exists (
     select 1 from public.groups g
-    where g.id = (storage.foldername(name))[1]::uuid
+    where g.id = (storage.foldername(storage.objects.name))[1]::uuid
       and g.owner_id = auth.uid()
   )
 )
@@ -141,7 +141,7 @@ with check (
   bucket_id = 'group-photos'
   and exists (
     select 1 from public.groups g
-    where g.id = (storage.foldername(name))[1]::uuid
+    where g.id = (storage.foldername(storage.objects.name))[1]::uuid
       and g.owner_id = auth.uid()
   )
 );
@@ -152,7 +152,7 @@ using (
   bucket_id = 'group-photos'
   and exists (
     select 1 from public.groups g
-    where g.id = (storage.foldername(name))[1]::uuid
+    where g.id = (storage.foldername(storage.objects.name))[1]::uuid
       and g.owner_id = auth.uid()
   )
 );
