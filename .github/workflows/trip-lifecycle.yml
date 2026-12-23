@@ -1,0 +1,21 @@
+name: Trip lifecycle automation
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  complete-arrived-trips:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run trip lifecycle check
+        env:
+          API_URL: https://triply-api-spl2.onrender.com
+          LIFECYCLE_SECRET: ${{ secrets.TRIP_LIFECYCLE_SECRET }}
+        run: |
+          test -n "$LIFECYCLE_SECRET"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $LIFECYCLE_SECRET" \
+            "$API_URL/internal/trips/lifecycle-check"
