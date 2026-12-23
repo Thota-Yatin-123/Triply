@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:firebase_core/firebase_core.dart';
+
+import 'firebase_options.dart';
+import 'core/notifications/triply_notifications.dart';
 
 import 'features/profile/profile_screen.dart';
 import 'features/groups/groups_screen.dart';
@@ -17,6 +21,7 @@ import 'features/splash/triply_splash_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
 import 'features/trips/trip_card.dart';
+import 'features/trips/trip_detail_screen.dart';
 
 const supabaseUrl = 'https://qntzntrumqprtyljfair.supabase.co';
 const supabasePublishableKey = 'sb_publishable_7n3MqBzs0xRGHGSXDjR5eQ_hnsTZMwz';
@@ -25,6 +30,10 @@ const authRedirectUrl = 'com.triply.app://auth-callback';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  await TriplyNotifications.initialize();
+
   await Supabase.initialize(
     url: supabaseUrl,
     publishableKey: supabasePublishableKey,
@@ -32,6 +41,8 @@ Future<void> main() async {
       authFlowType: AuthFlowType.pkce,
     ),
   );
+
+  TriplyNotifications.configureAuth();
 
   runApp(const TriplyApp());
 }
@@ -175,16 +186,11 @@ class _AccountScreenState extends State<AccountScreen> {
       final trips = (rows as List).map((row) {
         final data = Map<String, dynamic>.from(row as Map);
         return <String, dynamic>{
+          ...data,
           'from': data['origin'] ?? '',
           'to': data['destination'] ?? '',
           'departure': DateTime.parse(data['departure'].toString()).toLocal(),
           'transport': data['transport'] ?? 'other',
-          'from_code': data['from_code'],
-          'to_code': data['to_code'],
-          'carrier': data['carrier'],
-          'service_number': data['service_number'],
-          'coach': data['coach'],
-          'seat': data['seat'],
           'status': data['status'] ?? 'upcoming',
         };
       }).toList();
@@ -241,6 +247,9 @@ class _AccountScreenState extends State<AccountScreen> {
 
     if (saved == true && mounted) {
       await _loadTrips();
+      if (mounted) {
+        setState(() => _selectedIndex = 2);
+      }
     }
   }
 
@@ -357,7 +366,7 @@ class _AccountScreenState extends State<AccountScreen> {
             Expanded(
               child: _summaryCard(
                 icon: Icons.luggage_outlined,
-                value: '${allTrips.length}',
+                value: '${allTrips.length + ongoingTrips.length}',
                 label: 'Total Trips',
                 selected: _tripFilter == 'Total Trips',
                 onTap: () => setState(() => _tripFilter = 'Total Trips'),
@@ -445,13 +454,6 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Widget _buildHomeTripCard(
-    Map<String, dynamic> trip, {
-    bool featured = false,
-  }) {
-    return TripCard(trip: TripCardData.fromMap(trip), featured: featured);
-  }
-
   Widget _summaryCard({
     required IconData icon,
     required String value,
@@ -496,7 +498,34 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildTripCard(Map<String, dynamic> trip, {bool featured = false}) {
-    return _buildHomeTripCard(trip, featured: featured);
+    final detailTrip = <String, dynamic>{
+      ...trip,
+      'origin': trip['origin'] ?? trip['from'],
+      'destination': trip['destination'] ?? trip['to'],
+      'passenger': trip['passenger'],
+      'booking_reference': trip['booking_reference'],
+      'from_code': trip['from_code'],
+      'to_code': trip['to_code'],
+      'carrier': trip['carrier'],
+      'service_number': trip['service_number'],
+      'boarding_point': trip['boarding_point'],
+      'dropping_point': trip['dropping_point'],
+      'seat': trip['seat'],
+      'coach': trip['coach'],
+    };
+
+    return TripCard(
+      trip: TripCardData.fromMap(trip),
+      featured: featured,
+      onTap: () async {
+        final completed = await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => PersonalTripDetailScreen(trip: detailTrip),
+          ),
+        );
+        if (completed == true && mounted) await _loadTrips();
+      },
+    );
   }
 
   Widget _buildProfile(String? name, String email) {

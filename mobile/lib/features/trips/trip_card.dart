@@ -719,10 +719,13 @@ String _dateLabel(DateTime date, DateTime now) {
   return date.year == now.year ? base : '$base ${date.year}';
 }
 
-/// 24-hour time, matching the rest of the app: "06:15".
-String _timeLabel(DateTime date) =>
-    '${date.hour.toString().padLeft(2, '0')}:'
-    '${date.minute.toString().padLeft(2, '0')}';
+/// 12-hour time, for example "6:15 AM".
+String _timeLabel(DateTime date) {
+  final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+  final minute = date.minute.toString().padLeft(2, '0');
+  final period = date.hour < 12 ? 'AM' : 'PM';
+  return '$hour:$minute $period';
+}
 
 // ---------------------------------------------------------------------------
 // Ticket shape

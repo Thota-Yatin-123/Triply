@@ -84,8 +84,8 @@ class _EditTripScreenState extends State<EditTripScreen> {
       );
       Navigator.of(context).pop(true);
     } catch (error, stackTrace) {
-      print('Trip update failed: $error');
-      print(stackTrace);
+      debugPrint('Trip update failed: $error');
+      debugPrint(stackTrace.toString());
 
       if (!mounted) return;
 

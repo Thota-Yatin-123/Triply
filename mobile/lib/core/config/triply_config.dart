@@ -28,7 +28,7 @@ abstract final class TriplyConfig {
   /// app used before this was configurable.
   static const String apiBaseUrl = String.fromEnvironment(
     'TRIPLY_API_BASE_URL',
-    defaultValue: 'http://127.0.0.1:8001',
+    defaultValue: 'https://triply-api-spl2.onrender.com',
   );
 
   // Not provided yet -> intentionally empty.
