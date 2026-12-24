@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException
 
 from app.core.config import settings
-from app.flights import OAG_URL, _latest_status
+from app.flights import OAG_URL, _latest_actual_time
 
 router = APIRouter(prefix="/internal/trips", tags=["trip-lifecycle"])
 
@@ -206,8 +206,12 @@ def _oag_flight(
             ):
                 continue
 
-            status = _latest_status(flight.get("statusDetails"))
-            actual = _actual_arrival(status)
+            actual_time = _latest_actual_time(
+                flight.get("statusDetails"), "arrival"
+            )
+            actual = _actual_arrival(
+                {"arrival": {"actualTime": actual_time}}
+            )
 
             if actual is not None and actual <= datetime.now(UTC) + timedelta(
                 minutes=5
@@ -238,7 +242,7 @@ def refresh_actual_arrivals() -> dict[str, int]:
             "status": "in.(upcoming,ongoing)",
             "actual_arrival_at": "is.null",
             "and": (
-                f"(departure.gte.{(now - timedelta(days=3)).isoformat()},"
+                f"(departure.gte.{(now - timedelta(days=30)).isoformat()},"
                 f"departure.lte.{now.isoformat()})"
             ),
             "order": "departure.asc",
@@ -287,7 +291,7 @@ def complete_arrived_trips() -> dict[str, Any]:
     if not settings.supabase_url or not settings.supabase_service_role_key:
         raise RuntimeError("Supabase service configuration is incomplete.")
 
-    cutoff = (datetime.now(UTC) - timedelta(hours=6)).isoformat()
+    cutoff = datetime.now(UTC).isoformat()
     url = f"{settings.supabase_url.rstrip('/')}/rest/v1/trips"
 
     response = httpx.patch(

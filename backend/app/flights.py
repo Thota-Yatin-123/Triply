@@ -32,22 +32,46 @@ def _validate(carrier: str, number: str, departure_date: date):
     return carrier, number, departure_date
 
 
+def _status_updated_at(item: dict[str, Any]) -> datetime:
+    value = item.get("updatedAt") or ""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+    except (ValueError, TypeError, AttributeError):
+        return datetime.min.replace(tzinfo=UTC)
+
+
 def _latest_status(details: Any) -> dict[str, Any]:
-    if not isinstance(details, list) or not details:
+    if not isinstance(details, list):
         return {}
 
     valid = [item for item in details if isinstance(item, dict)]
     if not valid:
         return {}
 
-    def updated(item):
-        value = item.get("updatedAt") or ""
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except (ValueError, TypeError):
-            return datetime.min.replace(tzinfo=UTC)
+    return max(valid, key=_status_updated_at)
 
-    return max(valid, key=updated)
+
+def _latest_actual_time(details: Any, section: str) -> Any:
+    """Return the newest non-empty actual time across all status updates."""
+    if not isinstance(details, list):
+        return None
+
+    valid = [item for item in details if isinstance(item, dict)]
+    valid.sort(key=_status_updated_at, reverse=True)
+
+    for item in valid:
+        event = item.get(section)
+        if not isinstance(event, dict):
+            continue
+
+        actual = event.get("actualTime")
+        if actual not in (None, "", {}):
+            return actual
+
+    return None
 
 
 def _airport(data: Any) -> dict[str, Any]:
@@ -134,9 +158,13 @@ def _normalise(flight: dict[str, Any]) -> dict[str, Any]:
     status_arrival = status.get("arrival") or {}
 
     dep_est = status_departure.get("estimatedTime") or {}
-    dep_actual = status_departure.get("actualTime") or {}
+    dep_actual = _latest_actual_time(
+        flight.get("statusDetails"), "departure"
+    ) or {}
     arr_est = status_arrival.get("estimatedTime") or {}
-    arr_actual = status_arrival.get("actualTime") or {}
+    arr_actual = _latest_actual_time(
+        flight.get("statusDetails"), "arrival"
+    ) or {}
 
     diversion = status_arrival.get("diversionAirport") or status.get("diversionAirport")
 
@@ -275,7 +303,10 @@ def get_flight(
         "cache": {"hit": False},
     }
 
-    ttl = 300 if departure_date >= datetime.now(UTC).date() else 86400
+    # Flight status, especially actual arrival, can change for past flights.
+    # Keep status responses short-lived instead of caching historical flights
+    # for 24 hours.
+    ttl = 300
 
     with CACHE_LOCK:
         CACHE[cache_key] = (now + ttl, result)
