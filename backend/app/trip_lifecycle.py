@@ -58,8 +58,29 @@ def _actual_arrival(status: dict[str, Any]) -> datetime | None:
     if not isinstance(actual, dict):
         return None
 
-    # UTC is preferred. Local is accepted only when it includes an offset.
-    return _timestamp(actual.get("utc")) or _timestamp(actual.get("local"))
+    # OAG can return a flat timestamp or nested inGate/onGround timestamps.
+    # Prefer inGate because it represents arrival at the gate.
+    candidates = [
+        actual,
+        actual.get("inGate"),
+        actual.get("onGround"),
+    ]
+
+    for candidate in candidates:
+        if isinstance(candidate, str):
+            parsed = _timestamp(candidate)
+        elif isinstance(candidate, dict):
+            parsed = (
+                _timestamp(candidate.get("utc"))
+                or _timestamp(candidate.get("local"))
+            )
+        else:
+            parsed = None
+
+        if parsed is not None:
+            return parsed
+
+    return None
 
 
 def _flight_identity(trip: dict[str, Any]) -> tuple[str, str] | None:
