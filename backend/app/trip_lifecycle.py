@@ -142,14 +142,23 @@ def _same_flight(
     ).upper():
         return False
 
+    departure_date = origin.get("date") or {}
     departure_time = origin.get("time") or {}
+
+    if not isinstance(departure_date, dict):
+        return False
     if not isinstance(departure_time, dict):
         return False
 
-    provider_departure = (
-        _timestamp(departure_time.get("utc"))
-        or _timestamp(departure_time.get("local"))
-    )
+    # OAG supplies departure date and time separately.
+    # Combine their UTC values into a complete timestamp.
+    date_utc = departure_date.get("utc")
+    time_utc = departure_time.get("utc")
+
+    if not date_utc or not time_utc:
+        return False
+
+    provider_departure = _timestamp(f"{date_utc}T{time_utc}+00:00")
 
     if provider_departure is None:
         return False
