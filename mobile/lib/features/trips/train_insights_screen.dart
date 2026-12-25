@@ -24,6 +24,7 @@ class TrainInsightsScreen extends StatefulWidget {
     required this.journeyDate,
     required this.stationCode,
     required this.coach,
+    this.tripId = '',
     this.pnr = '',
     this.originName = '',
     this.originCode = '',
@@ -40,6 +41,7 @@ class TrainInsightsScreen extends StatefulWidget {
   final String journeyDate;
   final String stationCode;
   final String coach;
+  final String tripId;
   final String pnr;
 
   /// The passenger's own journey, used to tell it apart from the train's
@@ -77,6 +79,9 @@ class _TrainInsightsScreenState extends State<TrainInsightsScreen> {
   bool _loadingSchedule = true;
   bool _loadingPnr = false;
   bool _loadingCoaches = true;
+  Timer? _arrivalCheckTimer;
+  bool _arrivalRecorded = false;
+  bool _recordingArrival = false;
 
   @override
   void initState() {
@@ -84,6 +89,17 @@ class _TrainInsightsScreenState extends State<TrainInsightsScreen> {
     _loadLive();
     _loadSchedule();
     _loadCoaches();
+    _arrivalCheckTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (mounted && !_loadingLive && !_arrivalRecorded) {
+        _loadLive();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _arrivalCheckTimer?.cancel();
+    super.dispose();
   }
 
   /// Turns any failure into a sentence a passenger can act on. Messages the
@@ -166,6 +182,7 @@ class _TrainInsightsScreenState extends State<TrainInsightsScreen> {
         _live = _payload(result);
         _loadingLive = false;
       });
+      await _recordArrivalIfReached();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -175,6 +192,69 @@ class _TrainInsightsScreenState extends State<TrainInsightsScreen> {
         );
         _loadingLive = false;
       });
+    }
+  }
+
+  Future<void> _recordArrivalIfReached() async {
+    if (widget.tripId.isEmpty ||
+        widget.destinationCode.trim().isEmpty ||
+        _arrivalRecorded ||
+        _recordingArrival ||
+        _live == null ||
+        _schedule == null) {
+      return;
+    }
+
+    final journey = TrainJourneyData(
+      live: _live,
+      schedule: _schedule,
+      boardingCode: widget.originCode,
+      destinationCode: widget.destinationCode,
+    );
+
+    // The train must be at or beyond the passenger's destination in the
+    // ordered route. Expected timetable values are never used as actuals.
+    if (journey.destinationIndex < 0 ||
+        journey.currentIndex < journey.destinationIndex) {
+      return;
+    }
+
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+
+    _recordingArrival = true;
+    try {
+      final observedAt = DateTime.now().toUtc().toIso8601String();
+      final updated = await Supabase.instance.client
+          .from('trips')
+          .update({'actual_arrival_at': observedAt, 'status': 'completed'})
+          .eq('id', widget.tripId)
+          .eq('user_id', user.id)
+          .isFilter('actual_arrival_at', null)
+          .inFilter('status', ['upcoming', 'ongoing'])
+          .select('id')
+          .maybeSingle();
+
+      if (!mounted) return;
+
+      if (updated != null) {
+        _arrivalRecorded = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Destination reached. Journey moved to Travel History.',
+            ),
+          ),
+        );
+      } else {
+        // No matching active row usually means another update already
+        // recorded/completed this trip.
+        _arrivalRecorded = true;
+      }
+    } catch (error) {
+      debugPrint('[TRAIN ARRIVAL] Could not save detected arrival: $error');
+    } finally {
+      _recordingArrival = false;
     }
   }
 
@@ -219,6 +299,7 @@ class _TrainInsightsScreenState extends State<TrainInsightsScreen> {
         _schedule = schedulePayload;
         _loadingSchedule = false;
       });
+      await _recordArrivalIfReached();
     } catch (error) {
       if (!mounted) return;
       setState(() {

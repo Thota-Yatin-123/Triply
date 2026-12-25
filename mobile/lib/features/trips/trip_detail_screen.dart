@@ -334,6 +334,7 @@ class PersonalTripDetailScreen extends StatelessWidget {
             ),
           if (showTrainInsights)
             TrainInsightsScreen(
+              tripId: _value('id'),
               trainNumber: service,
               journeyDate: departure.toIso8601String().split('T').first,
               stationCode: _value('from_code').isNotEmpty
