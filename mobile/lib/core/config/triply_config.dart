@@ -12,6 +12,7 @@
 /// Any link left empty is shown in the app as "Not configured yet".
 abstract final class TriplyConfig {
   static const String appName = 'Triply';
+
   /// Public Supabase client configuration supplied at build time.
   /// These values are not secrets; never place a service-role key in the app.
   static const String supabaseUrl = String.fromEnvironment(
@@ -20,7 +21,6 @@ abstract final class TriplyConfig {
   static const String supabasePublishableKey = String.fromEnvironment(
     'TRIPLY_SUPABASE_PUBLISHABLE_KEY',
   );
-
 
   /// Mirrors `version:` in pubspec.yaml (`1.0.0+1`). Keep in sync when the
   /// pubspec version changes, or override at build time.
