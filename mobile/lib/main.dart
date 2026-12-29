@@ -16,18 +16,26 @@ import 'features/auth/auth_screen.dart';
 import 'features/splash/triply_splash_screen.dart';
 import 'features/auth/reset_password_screen.dart';
 import 'core/theme/triply_theme.dart';
+import 'core/config/triply_config.dart';
 import 'features/trips/trip_card.dart';
 
-const supabaseUrl = 'https://qntzntrumqprtyljfair.supabase.co';
-const supabasePublishableKey = 'sb_publishable_7n3MqBzs0xRGHGSXDjR5eQ_hnsTZMwz';
 const authRedirectUrl = 'com.triply.app://auth-callback';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  if (TriplyConfig.supabaseUrl.isEmpty ||
+      TriplyConfig.supabasePublishableKey.isEmpty) {
+    throw StateError(
+      'Missing Triply Supabase configuration. Pass '
+      '--dart-define=TRIPLY_SUPABASE_URL=... and '
+      '--dart-define=TRIPLY_SUPABASE_PUBLISHABLE_KEY=... when running the app.',
+    );
+  }
+
   await Supabase.initialize(
-    url: supabaseUrl,
-    publishableKey: supabasePublishableKey,
+    url: TriplyConfig.supabaseUrl,
+    publishableKey: TriplyConfig.supabasePublishableKey,
     authOptions: const FlutterAuthClientOptions(
       authFlowType: AuthFlowType.pkce,
     ),
