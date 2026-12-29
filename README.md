@@ -47,8 +47,12 @@ The Flutter application is maintained in the `mobile/` directory.
 ```bash
 cd mobile
 flutter pub get
-flutter run
+flutter run \
+  --dart-define=TRIPLY_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
+  --dart-define=TRIPLY_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
 ```
+
+Get both values from your Supabase project's API settings. The publishable key is intended for client-side use. Never pass a Supabase service-role key to Flutter or include it in a mobile build.
 
 The app requires the corresponding Supabase project and database configuration to be available for authentication and trip data.
 
